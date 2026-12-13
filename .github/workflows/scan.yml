@@ -2,8 +2,15 @@ name: Saatlik Tarama
 
 on:
   schedule:
-    - cron: "7 * * * *"      # her saat, dakika 07
-  workflow_dispatch:          # elle calistirma dugmesi
+    - cron: "7 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write        # data/state.json'u repoya geri yazmak icin
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
 
 jobs:
   scan:
@@ -19,3 +26,11 @@ jobs:
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BALANCE_USDT: "1000"
+      - name: Durumu kaydet
+        if: always()
+        run: |
+          git config user.name "scan-bot"
+          git config user.email "scan-bot@users.noreply.github.com"
+          git add data/state.json || true
+          git diff --cached --quiet || (git commit -m "state guncelle" && git pull --rebase && git push)
