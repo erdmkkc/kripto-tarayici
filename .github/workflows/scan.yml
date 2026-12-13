@@ -15,7 +15,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,11 +29,13 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BALANCE_USDT: "1000"
           BULLETIN: "1"
-          GEMINI_MODEL: "gemini-4-hydrogen"
       - name: Durumu kaydet
         if: always()
         run: |
           git config user.name "scan-bot"
           git config user.email "scan-bot@users.noreply.github.com"
           git add data || true
-          git diff --cached --quiet || (git commit -m "state guncelle" && git pull --rebase && git push)
+          if ! git diff --cached --quiet; then
+            git commit -m "state guncelle"
+            for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+          fi
