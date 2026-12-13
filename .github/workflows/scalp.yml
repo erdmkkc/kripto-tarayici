@@ -4,10 +4,9 @@ name: Scalp Tarama
 # Bu yuzden zamanlama KAPALI: yalnizca Actions > Scalp Tarama > Run workflow ile elle calisir.
 # Repo PUBLIC olursa asagidaki 3 satirin basindaki '#' isaretlerini kaldir:
 on:
-  # schedule:
-  #   - cron: "*/5 * * * *"
+  schedule:
+    - cron: "*/5 * * * *"
   workflow_dispatch:
-
 permissions:
   contents: write
 
