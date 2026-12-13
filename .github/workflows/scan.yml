@@ -29,6 +29,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BALANCE_USDT: "1000"
           BULLETIN: "1"
+          GEMINI_MODEL: "gemini-4-hydrogen"
       - name: Durumu kaydet
         if: always()
         run: |
