@@ -1,0 +1,44 @@
+name: Scalp Tarama
+
+# PRIVATE repoda her 5 dk'lik cron, ayda 2.000 ucretsiz dakikayi asar.
+# Bu yuzden zamanlama KAPALI: yalnizca Actions > Scalp Tarama > Run workflow ile elle calisir.
+# Repo PUBLIC olursa asagidaki 3 satirin basindaki '#' isaretlerini kaldir:
+on:
+  # schedule:
+  #   - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scalp
+  cancel-in-progress: false
+
+jobs:
+  scalp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Scalp taramasi
+        run: python scan.py
+        env:
+          MODE: scalp
+          SCALP_LOOP_MIN: "0"
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BALANCE_USDT: "1000"
+      - name: Durumu kaydet
+        if: always()
+        run: |
+          git config user.name "scan-bot"
+          git config user.email "scan-bot@users.noreply.github.com"
+          git add data || true
+          if ! git diff --cached --quiet; then
+            git commit -m "scalp state guncelle"
+            for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+          fi
