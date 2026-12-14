@@ -21,6 +21,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Kod ve metrik testleri
+        run: |
+          python -m compileall -q scan.py trade_metrics.py tests
+          python -m unittest discover -s tests -v
       - name: Taramayi calistir
         run: python scan.py
         env:
