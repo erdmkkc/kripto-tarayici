@@ -30,6 +30,7 @@ RISK_PCT = 1.0                 # tek islemde stop olursa kaybedilecek bakiye %'s
 MAX_OPEN = 3                   # ayni anda en fazla acik (canli) sinyal
 MAX_NEW_PER_RUN = 2
 DAILY_LOSS_LIMIT_R = -3.0      # bugun toplam <= bu ise yeni sinyal yok
+DAILY_LOSS_LIMIT_ENABLED = os.environ.get("DAILY_LOSS_LIMIT_ENABLED", "1") == "1"
 
 TOP_N = 300                    # taranacak coin sayisi (once ucuz 1s kapisi, sonra derin analiz)
 MIN_VOL_USDT = 8_000_000       # borsalar toplami 24s hacim alt siniri; evreni olcumlu genisletir
@@ -42,6 +43,7 @@ COOLDOWN_H = 6                 # ayni coin icin yeni sinyal bekleme suresi
 
 STOP_ATR = 1.5                 # stop mesafesi = 1.5 x ATR(1s)
 TARGET_R = 2.0                 # hedef = 2R
+MIN_TARGET_R = 1.2             # destek/direnc yakinsa asgari net ödül/risk hedefi
 EXPIRY_H = 24                  # sinyal bu surede sonuclanmazsa kapatilir
 FEE_ROUNDTRIP_PCT = 0.12       # komisyon + kayma tahmini (giris+cikis), notional %'si
 
@@ -71,6 +73,7 @@ WATCH_SHOW = 6                 # bultende en fazla kac satir
 MAX_SAME_DIR = 2               # ayni yonde en fazla acik canli sinyal (altcoinler korele)
 LOSS_STREAK_PAUSE = 3          # art arda bu kadar stop olursa mola
 LOSS_STREAK_PAUSE_H = 6
+LOSS_STREAK_PAUSE_ENABLED = os.environ.get("LOSS_STREAK_PAUSE_ENABLED", "1") == "1"
 MOVER_MIN_VOL = 20_000_000     # "en cok yukselen/dusen" listesi icin hacim tabani
 MAX_CHG_DISAGREE = 15.0        # borsalar arasi 24s degisim farki (puan) bunu asarsa veri supheli
 
@@ -595,7 +598,20 @@ def agent_risk(tech, risk_mult, devil_pen):
     price, a = tech["price"], tech["atr"]
     stop_d = STOP_ATR * a
     stop = price - stop_d if tech["dir"] == "LONG" else price + stop_d
-    target = price + TARGET_R * stop_d if tech["dir"] == "LONG" else price - TARGET_R * stop_d
+    target_r = TARGET_R
+    target = price + target_r * stop_d if tech["dir"] == "LONG" else price - target_r * stop_d
+    # Move the target to just before the nearest confirmed opposing swing zone.
+    # Reject the setup if that leaves less than the minimum reward/risk.
+    zone_kind = "resistance" if tech["dir"] == "LONG" else "support"
+    zone = tech.get("zones", {}).get(zone_kind)
+    if zone:
+        buffer = max(0.1 * tech["atr"], price * 0.0005)
+        zone_target = zone["low"] - buffer if tech["dir"] == "LONG" else zone["high"] + buffer
+        zone_target_r = ((zone_target - price) if tech["dir"] == "LONG" else (price - zone_target)) / stop_d
+        if zone_target_r < target_r:
+            if zone_target_r < MIN_TARGET_R:
+                return None, f"yakın {zone_kind} bölgesi: ödül/risk {zone_target_r:.2f}R yetersiz"
+            target, target_r = zone_target, zone_target_r
     stop_pct = stop_d / price
     if stop_pct > 0.5 / LEVERAGE:
         return None, "stop mesafesi kaldıraçla uyumsuz (tasfiyeye yakın)"
@@ -609,7 +625,8 @@ def agent_risk(tech, risk_mult, devil_pen):
     if margin > cap:
         margin, notional = cap, cap * LEVERAGE
         risk = notional * stop_pct
-    return {"entry": price, "stop": stop, "target": target, "stop_pct": stop_pct * 100, "atr": a,
+    return {"entry": price, "stop": stop, "target": target, "target_r": target_r,
+            "stop_pct": stop_pct * 100, "atr": a,
             "notional": notional, "margin": margin, "risk": risk, "fee_r": fee_r}, None
 
 
@@ -716,7 +733,7 @@ def save_state(s, path=None, csv_name="islemler.csv"):
     with open(os.path.join(os.path.dirname(path) or ".", csv_name), "w",
               newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["tarih_TSI", "coin", "yon", "mod", "sinyal_turu", "guven_10", "giris", "stop", "hedef",
+        w.writerow(["tarih_TSI", "coin", "yon", "mod", "sinyal_turu", "guven_10", "giris", "stop", "hedef", "hedef_R",
                     "marjin_usd", "pozisyon_usd", "durum", "kapanis_nedeni", "cikis", "R_gross",
                     "fee_R", "R_net", "PnL_net_USD", "rejim", "gerekceler", "indikatorler", "puan_bilesenleri",
                     "destek_direnc_bolgeleri"])
@@ -724,7 +741,7 @@ def save_state(s, path=None, csv_name="islemler.csv"):
             w.writerow([tr_time(x["ts"], "%Y-%m-%d %H:%M"), x["name"], x["dir"],
                         x.get("mode", "hourly"), "CANLI_KAGIT" if x.get("live") else "GOLGE",
                         x.get("conf", ""),
-                        fmt_price(x["entry"]), fmt_price(x["stop"]), fmt_price(x["target"]),
+                        fmt_price(x["entry"]), fmt_price(x["stop"]), fmt_price(x["target"]), x.get("target_r", ""),
                         round(x["margin"]), round(x["notional"]), x["status"], x.get("reason", ""),
                         fmt_price(x["exit"]) if "exit" in x else "", x.get("r_gross", ""),
                         x.get("fee_r", ""), x.get("r_net", ""), x.get("pnl_net_usd", ""),
@@ -761,7 +778,8 @@ def conf_label(c10):
 def signal_message(sig, c, ctx):
     long = sig["dir"] == "LONG"
     emoji = "🟢" if long else "🔴"
-    gain = sig["risk"] * TARGET_R
+    target_r = sig.get("target_r", TARGET_R)
+    gain = sig["risk"] * target_r
     chase = sig["entry"] + (0.25 if long else -0.25) * sig["atr"]
     expiry = tr_time(sig["ts"] + EXPIRY_H * 3600_000, "%d.%m %H:%M")
     t = ["━━━━━━━━━━━━━━━",
@@ -771,11 +789,11 @@ def signal_message(sig, c, ctx):
          "📍 İŞLEM PLANI",
          f"Giriş: {fmt_price(sig['entry'])}  (fiyat {fmt_price(chase)} {'üstüne' if long else 'altına'} geçtiyse GİRME)",
          f"Stop-loss: {fmt_price(sig['stop'])}  (%{sig['stop_pct']:.2f} uzakta)",
-         f"Take-profit: {fmt_price(sig['target'])}  ({TARGET_R:.0f}R)",
+         f"Take-profit: {fmt_price(sig['target'])}  ({target_r:.2f}R)",
          "Destek/direnç (1 saat+4 saat swing): " + zone_text(c["tech"].get("zones", {})),
          f"Kaldıraç {LEVERAGE}x • Marjin {sig['margin']:.0f}$ (bakiyenin %{sig['margin'] / BALANCE * 100:.1f}'i) • Pozisyon {sig['notional']:.0f}$",
          f"Stop olursa ≈ -{sig['risk']:.1f}$ • Hedefe giderse ≈ +{gain:.1f}$ (komisyon öncesi)",
-         f"Komisyon payı ≈ {sig['fee_r']:.2f}R → net risk/getiri ≈ 1 : {(TARGET_R - sig['fee_r']) / (1 + sig['fee_r']):.1f}",
+         f"Komisyon payı ≈ {sig['fee_r']:.2f}R → net risk/getiri ≈ 1 : {(target_r - sig['fee_r']) / (1 + sig['fee_r']):.1f}",
          "",
          "👥 AJAN GÖRÜŞLERİ",
          "• Teknik: " + "; ".join(c["n_tech"]),
@@ -1013,8 +1031,10 @@ def build_bulletin(X):
     if btc and btc["atr_pct"] > 1.5:
         risks.append("yüksek oynaklık")
     L.append("• Şeytani kuşku: " + (("ana riskler: " + ", ".join(risks) + ".") if risks else "şu an belirgin bir sistem riski görmüyor; yine de stop'suz işlem yok."))
+    loss_limit_text = (f"günlük limit {DAILY_LOSS_LIMIT_R}R etkin" if DAILY_LOSS_LIMIT_ENABLED
+                       else "kâğıt testinde günlük zarar limiti kapalı")
     L.append(f"• Risk yöneticisi: açık canlı sinyal {X['n_open']}/{MAX_OPEN}, bugünkü sonuç {X['day_r']:+.1f}R "
-             f"(limit {DAILY_LOSS_LIMIT_R}R). Risk/işlem %{RISK_PCT} (güvene ve piyasaya göre küçülür), marjin tavanı %{MAX_MARGIN_PCT}.")
+             f"({loss_limit_text}). Risk/işlem %{RISK_PCT} (güvene ve piyasaya göre küçülür), marjin tavanı %{MAX_MARGIN_PCT}.")
     posture, ctext = posture_and_text(X)
     L += ["", f"🧑‍💼 BAŞ ANALİST — Duruş: {posture}", ctext]
     if X["llm"]:
@@ -1224,10 +1244,19 @@ def scalp_pass(state, events, now_ms, now_tr):
     today0 = now_tr.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000
     day_r = sum(s["r_net"] for s in sigs if s["status"] == "closed" and s.get("closed_ts", 0) >= today0)
     open_s = [s for s in sigs if s["status"] == "open"]
-    if blocked or day_r <= SCALP_DAILY_LOSS_R or len(open_s) >= SCALP_MAX_OPEN:
+    if blocked or (DAILY_LOSS_LIMIT_ENABLED and day_r <= SCALP_DAILY_LOSS_R) or len(open_s) >= SCALP_MAX_OPEN:
         return changed
-    risk_mult = 0.5 if day_r <= SCALP_DAILY_LOSS_R / 2 else 1.0
-    uni = [n for n, t in okx_t.items() if n not in EXCLUDE and t["vol"] >= SCALP_MIN_VOL
+    risk_mult = 0.5 if DAILY_LOSS_LIMIT_ENABLED and day_r <= SCALP_DAILY_LOSS_R / 2 else 1.0
+    crypto_symbols = set()
+    for venue_name, venue_fn in (("Bitget", fetch_bitget), ("Hyperliquid", fetch_hyperliquid)):
+        try:
+            crypto_symbols.update(venue_fn().keys())
+        except Exception as e:
+            print(f"scalp kripto teyidi ({venue_name}) alinamadi: {e}")
+    if not crypto_symbols:
+        print("scalp: kripto borsasi teyidi yok; yeni sinyal guvenlik icin durduruldu")
+        return changed
+    uni = [n for n, t in okx_t.items() if n in crypto_symbols and n not in EXCLUDE and t["vol"] >= SCALP_MIN_VOL
            and (t["spread"] is None or t["spread"] <= SCALP_MAX_SPREAD_PCT)]
     uni.sort(key=lambda n: okx_t[n]["vol"], reverse=True)
     uni = uni[:SCALP_TOP_N]
@@ -1267,6 +1296,7 @@ def scalp_pass(state, events, now_ms, now_tr):
         if len(open_s) >= SCALP_MAX_OPEN:
             break
         sig = {**res, "ts": now_ms, "score": res["vr"], "conf": "", "live": True, "status": "open",
+               "target_r": SCALP_TARGET_R,
                "src": 1, "confirm": 0, "mode": "scalp",
                "journal": {"timeframe": "5m", "regime": "scalp_trend_filter", "zones": res["zones"],
                            "indicators": {"rsi_5m": res["rsi"],
@@ -1324,7 +1354,8 @@ def run():
     # 2) evren
     def total_vol(n):
         return okx_t[n]["vol"] + sum(o[n]["vol"] for o in others.values() if n in o)
-    names = [n for n in okx_t if n not in EXCLUDE and total_vol(n) >= MIN_VOL_USDT]
+    crypto_symbols = set().union(*(set(v) for v in others.values())) if others else set()
+    names = [n for n in okx_t if n in crypto_symbols and n not in EXCLUDE and total_vol(n) >= MIN_VOL_USDT]
     names.sort(key=total_vol, reverse=True)
     universe = names[:TOP_N]
     tvol = {n: total_vol(n) for n in universe}
@@ -1440,18 +1471,18 @@ def run():
     today0 = now_tr.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000
     day_r = sum(s["r_net"] for s in state["signals"]
                 if s["status"] == "closed" and s["live"] and s.get("closed_ts", 0) >= today0)
-    paused = day_r <= DAILY_LOSS_LIMIT_R
+    paused = DAILY_LOSS_LIMIT_ENABLED and day_r <= DAILY_LOSS_LIMIT_R
     pause_why = "günlük zarar limiti doldu"
     closed_live = sorted((s for s in state["signals"] if s["status"] == "closed" and s["live"]),
                          key=lambda s: s.get("closed_ts", 0))
     last_n = closed_live[-LOSS_STREAK_PAUSE:]
-    if (len(last_n) == LOSS_STREAK_PAUSE and all(s["r_net"] < 0 for s in last_n)
+    if (LOSS_STREAK_PAUSE_ENABLED and len(last_n) == LOSS_STREAK_PAUSE and all(s["r_net"] < 0 for s in last_n)
             and now_ms - last_n[-1].get("closed_ts", 0) < LOSS_STREAK_PAUSE_H * 3600_000):
         paused, pause_why = True, f"art arda {LOSS_STREAK_PAUSE} stop: {LOSS_STREAK_PAUSE_H} saat mola"
 
     def same_dir(d):
         return sum(1 for s in state["signals"] if s["status"] == "open" and s["live"] and s["dir"] == d)
-    dd_mult = 0.5 if day_r <= DAILY_LOSS_LIMIT_R / 2 else 1.0   # kayiptaysa risk kucult
+    dd_mult = 0.5 if DAILY_LOSS_LIMIT_ENABLED and day_r <= DAILY_LOSS_LIMIT_R / 2 else 1.0   # kayiptaysa risk kucult
     new_live, new_shadow = [], 0
     for c in cands:
         if c["total"] < SHADOW_MIN_SCORE:
