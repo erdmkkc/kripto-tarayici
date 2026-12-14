@@ -31,8 +31,8 @@ MAX_OPEN = 3                   # ayni anda en fazla acik (canli) sinyal
 MAX_NEW_PER_RUN = 2
 DAILY_LOSS_LIMIT_R = -3.0      # bugun toplam <= bu ise yeni sinyal yok
 
-TOP_N = 200                    # taranacak coin sayisi (once ucuz 1s kapisi, sonra derin analiz)
-MIN_VOL_USDT = 10_000_000      # borsalar toplami 24s hacim alt siniri
+TOP_N = 300                    # taranacak coin sayisi (once ucuz 1s kapisi, sonra derin analiz)
+MIN_VOL_USDT = 8_000_000       # borsalar toplami 24s hacim alt siniri; evreni olcumlu genisletir
 MAX_ATR_PCT_1H = 3.0           # asiri oynak filtresi
 VOL_SPIKE_MIN = 1.8            # son saat hacmi / onceki 24s ortalamasi
 MIN_SCORE = 4.5                # canli sinyal esigi
@@ -78,8 +78,8 @@ MAX_CHG_DISAGREE = 15.0        # borsalar arasi 24s degisim farki (puan) bunu as
 MODE = os.environ.get("MODE", "hourly")                      # hourly | scalp
 SCALP_STATE_PATH = os.environ.get("SCALP_STATE_PATH", "data/scalp_state.json")
 SCALP_LOOP_MIN = int(os.environ.get("SCALP_LOOP_MIN", "0"))  # >0: is icinde dakikada bir tara
-SCALP_TOP_N = 60
-SCALP_MIN_VOL = 50_000_000     # OKX 24s hacim tabani
+SCALP_TOP_N = 80
+SCALP_MIN_VOL = 30_000_000     # OKX 24s hacim tabani; spread/trend teyitleri korunur
 SCALP_MAX_SPREAD_PCT = 0.03    # alis-satis farki tavani (%)
 SCALP_VOL_SPIKE = 2.0          # 5dk hacim / onceki 20 mum ortalamasi
 SCALP_BREAK_BARS = 20          # kirilim penceresi (5dk mum)
