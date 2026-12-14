@@ -63,9 +63,14 @@
    "score": 2.1,
    "conf": "",
    "live": true,
-   "status": "open",
+   "status": "closed",
    "src": 1,
-   "confirm": 0
+   "confirm": 0,
+   "reason": "stop",
+   "exit": 0.7848474999999999,
+   "closed_ts": 1797242372571,
+   "r_gross": -1.0,
+   "r_net": -1.33
   }
  ],
  "oi": {},
@@ -76,5 +81,5 @@
  "watch_exits": [],
  "news_seen": {},
  "universe_prev": [],
- "hb": 1797233627717
+ "hb": 1797242372571
 }
