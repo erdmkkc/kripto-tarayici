@@ -43,6 +43,7 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           BALANCE_USDT: "1000"
+          DAILY_LOSS_LIMIT_ENABLED: "0" # kâğıt testinde günlük zarar limiti kapalı
       - name: Durumu kaydet
         if: always()
         run: |
