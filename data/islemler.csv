@@ -1,28 +1,31 @@
-tarih_TSI,coin,yon,tur,guven_10,giris,stop,hedef,marjin_usd,pozisyon_usd,durum,sonuc,cikis,R_net
-2026-12-14 03:02,SKHYNIX,SHORT,CANLI,5.7,908.90,914.27,898.16,100,1000,closed,stop,914.27,-1.2
-2026-12-14 03:02,EWY,SHORT,golge,5.5,142.09,142.88,140.51,100,1000,closed,stop,142.88,-1.22
-2026-12-14 04:43,SOXS,SHORT,CANLI,6.3,47.49,48.05,46.37,51,508,closed,stop,48.05,-1.1
-2026-12-14 06:42,ENA,LONG,CANLI,7.4,0.10429,0.10226,0.10835,21,205,closed,stop,0.10226,-1.06
-2026-12-14 06:42,XAG,SHORT,golge,4.1,43.58,43.85,43.04,48,480,closed,hedef,43.04,1.81
-2026-12-14 06:42,ZEC,SHORT,golge,3.9,719.22,734.10,689.45,14,145,open,,,
-2026-12-14 06:42,NVDA,SHORT,golge,3.8,127.60,128.63,125.53,37,371,closed,stop,128.63,-1.15
-2026-12-14 08:53,SKHY,SHORT,golge,5.5,127.45,128.78,124.79,29,288,closed,stop,128.78,-1.12
-2026-12-14 08:53,DRAM,SHORT,golge,4.0,40.06,40.44,39.30,32,315,closed,stop,40.44,-1.13
-2026-12-14 08:53,BNB,SHORT,golge,3.8,445.25,449.68,436.40,30,302,closed,stop,449.68,-1.12
-2026-12-14 11:22,EWY,SHORT,golge,5.5,141.94,143.29,139.25,32,316,closed,stop,143.29,-1.13
-2026-12-14 11:22,SPCX,LONG,golge,4.8,145.67,144.69,147.64,44,444,closed,stop,144.69,-1.18
-2026-12-14 13:56,XRP,SHORT,CANLI,6.3,0.77550,0.78487,0.75675,25,248,open,,,
-2026-12-14 13:56,KORU,SHORT,golge,4.5,6.50,6.70,6.11,10,99,closed,stop,6.70,-1.04
-2026-12-14 13:56,SNDK,SHORT,golge,4.1,85.75,87.22,82.81,17,175,closed,stop,87.22,-1.07
-2026-12-14 13:56,CRCL,SHORT,golge,3.9,44.79,45.33,43.70,25,247,closed,stop,45.33,-1.1
-2026-12-14 14:19,MSTR,SHORT,CANLI,6.4,60.91,61.91,58.92,18,183,closed,stop,61.91,-1.07
-2026-12-14 14:19,ETH,SHORT,golge,5.8,"1,456","1,477","1,414",21,208,open,,,
-2026-12-14 14:19,TQQQ,SHORT,golge,5.6,45.96,46.76,44.37,17,173,closed,stop,46.76,-1.07
-2026-12-14 14:19,SOXL,SHORT,golge,5.4,33.55,34.80,31.05,8,81,closed,stop,34.80,-1.03
-2026-12-14 14:45,QQQ,SHORT,golge,5.2,641.29,645.06,633.76,51,511,closed,stop,645.06,-1.2
-2026-12-14 14:45,XAG,SHORT,golge,5.1,42.73,43.20,41.80,28,275,closed,stop,43.20,-1.11
-2026-12-14 14:45,XAU,SHORT,golge,5.1,"3,685","3,706","3,644",53,534,closed,stop,"3,706",-1.21
-2026-12-14 17:59,NG,SHORT,golge,6.6,3.30,3.34,3.21,22,222,closed,stop,3.34,-1.09
-2026-12-14 19:42,NEAR,SHORT,golge,7.8,2.45,2.51,2.34,17,174,open,,,
-2026-12-14 19:42,VVV,SHORT,golge,6.2,22.55,23.12,21.40,12,118,open,,,
-2026-12-14 19:42,BCH,SHORT,golge,5.9,184.37,186.49,180.12,26,260,open,,,
+tarih_TSI,coin,yon,mod,sinyal_turu,guven_10,giris,stop,hedef,marjin_usd,pozisyon_usd,durum,kapanis_nedeni,cikis,R_gross,fee_R,R_net,PnL_net_USD,rejim,gerekceler,indikatorler,puan_bilesenleri,destek_direnc_bolgeleri
+2026-12-14 03:02,SKHYNIX,SHORT,hourly,CANLI_KAGIT,5.7,908.90,914.27,898.16,100,1000,closed,stop,914.27,-1.0,0.203187225548903,-1.2,,,{},{},{},{}
+2026-12-14 03:02,EWY,SHORT,hourly,GOLGE,5.5,142.09,142.88,140.51,100,1000,closed,stop,142.88,-1.0,0.21534614343707667,-1.22,,,{},{},{},{}
+2026-12-14 04:43,SOXS,SHORT,hourly,CANLI_KAGIT,6.3,47.49,48.05,46.37,51,508,closed,stop,48.05,-1.0,0.10150534351145006,-1.1,,,{},{},{},{}
+2026-12-14 06:42,ENA,LONG,hourly,CANLI_KAGIT,7.4,0.10429,0.10226,0.10835,21,205,closed,stop,0.10226,-1.0,0.06160590717299588,-1.06,,,{},{},{},{}
+2026-12-14 06:42,XAG,SHORT,hourly,GOLGE,4.1,43.58,43.85,43.04,48,480,closed,hedef,43.04,2.0,0.19216377952755964,1.81,,,{},{},{},{}
+2026-12-14 06:42,ZEC,SHORT,hourly,GOLGE,3.9,719.22,734.10,689.45,14,145,closed,hedef,689.45,2.0,0.058,1.942,5.83,,{},{},{},{}
+2026-12-14 06:42,NVDA,SHORT,hourly,GOLGE,3.8,127.60,128.63,125.53,37,371,closed,stop,128.63,-1.0,0.14824896265560142,-1.15,,,{},{},{},{}
+2026-12-14 08:53,SKHY,SHORT,hourly,GOLGE,5.5,127.45,128.78,124.79,29,288,closed,stop,128.78,-1.0,0.11502336825141043,-1.12,,,{},{},{},{}
+2026-12-14 08:53,DRAM,SHORT,hourly,GOLGE,4.0,40.06,40.44,39.30,32,315,closed,stop,40.44,-1.0,0.1260314606741565,-1.13,,,{},{},{},{}
+2026-12-14 08:53,BNB,SHORT,hourly,GOLGE,3.8,445.25,449.68,436.40,30,302,closed,stop,449.68,-1.0,0.12071653352699134,-1.12,,,{},{},{},{}
+2026-12-14 11:22,EWY,SHORT,hourly,GOLGE,5.5,141.94,143.29,139.25,32,316,closed,stop,143.29,-1.0,0.12647000795544927,-1.13,,,{},{},{},{}
+2026-12-14 11:22,SPCX,LONG,hourly,GOLGE,4.8,145.67,144.69,147.64,44,444,closed,stop,144.69,-1.0,0.17753035908596357,-1.18,,,{},{},{},{}
+2026-12-14 13:56,KORU,SHORT,hourly,GOLGE,4.5,6.50,6.70,6.11,10,99,closed,stop,6.70,-1.0,0.03974686306601199,-1.04,,,{},{},{},{}
+2026-12-14 13:56,SNDK,SHORT,hourly,GOLGE,4.1,85.75,87.22,82.81,17,175,closed,stop,87.22,-1.0,0.06999999999999987,-1.07,,,{},{},{},{}
+2026-12-14 13:56,CRCL,SHORT,hourly,GOLGE,3.9,44.79,45.33,43.70,25,247,closed,stop,45.33,-1.0,0.09894437869822469,-1.1,,,{},{},{},{}
+2026-12-14 14:19,MSTR,SHORT,hourly,CANLI_KAGIT,6.4,60.91,61.91,58.92,18,183,closed,stop,61.91,-1.0,0.07335397849462379,-1.07,,,{},{},{},{}
+2026-12-14 14:19,TQQQ,SHORT,hourly,GOLGE,5.6,45.96,46.76,44.37,17,173,closed,stop,46.76,-1.0,0.0691870967741935,-1.07,,,{},{},{},{}
+2026-12-14 14:19,SOXL,SHORT,hourly,GOLGE,5.4,33.55,34.80,31.05,8,81,closed,stop,34.80,-1.0,0.03222641509433967,-1.03,,,{},{},{},{}
+2026-12-14 14:45,QQQ,SHORT,hourly,GOLGE,5.2,641.29,645.06,633.76,51,511,closed,stop,645.06,-1.0,0.2042789533560853,-1.2,,,{},{},{},{}
+2026-12-14 14:45,XAG,SHORT,hourly,GOLGE,5.1,42.73,43.20,41.80,28,275,closed,stop,43.20,-1.0,0.11001747126436777,-1.11,,,{},{},{},{}
+2026-12-14 14:45,XAU,SHORT,hourly,GOLGE,5.1,"3,685","3,706","3,644",53,534,closed,stop,"3,706",-1.0,0.21373381667529684,-1.21,,,{},{},{},{}
+2026-12-14 17:59,NG,SHORT,hourly,GOLGE,6.6,3.30,3.34,3.21,22,222,closed,stop,3.34,-1.0,0.08860623501199025,-1.09,,,{},{},{},{}
+2026-12-14 13:56,XRP,SHORT,hourly,CANLI_KAGIT,6.3,0.77550,0.78487,0.75675,25,248,open,,,,0.09926400000000009,,,,{},{},{},{}
+2026-12-14 14:19,ETH,SHORT,hourly,GOLGE,5.8,"1,456","1,477","1,414",21,208,open,,,,0.0833324882437129,,,,{},{},{},{}
+2026-12-14 19:42,NEAR,SHORT,hourly,GOLGE,7.8,2.45,2.51,2.34,17,174,open,,,,0.05224533333333329,,,,{},{},{},{}
+2026-12-14 19:42,VVV,SHORT,hourly,GOLGE,6.2,22.55,23.12,21.40,12,118,open,,,,0.0471018276762401,,,,{},{},{},{}
+2026-12-14 19:42,BCH,SHORT,hourly,GOLGE,5.9,184.37,186.49,180.12,26,260,open,,,,0.10418486377396557,,,,{},{},{},{}
+2026-12-14 20:50,NVDA,SHORT,hourly,GOLGE,9.0,126.23,127.96,122.78,37,365,open,,,,0.08770322580645151,,,bearish,"{""technical"": [""1s trend aşağı"", ""4s trend aşağı"", ""24s dip kırılımı (hacim 3.0x)"", ""yakın destek bölgesi 124.67-124.67 (1H, güç 1.0, %1.24 uzak)"", ""yakın direnç bölgesi 127.64-127.64 (1H, güç 1.0, %1.12 uzak)""], ""derivatives"": [""açık pozisyon (OI) +4.8%: harekete yeni para giriyor"", ""funding +0.007%: işlem kalabalık değil""], ""regime"": [""BTC 4s trendiyle uyumlu""], ""news"": [""bu coine özel haber yok""], ""risk_objections"": []}","{""rsi_1h"": 37.23782235057048, ""atr_pct_1h"": 0.9122, ""volume_ratio"": 3.015, ""breakout"": ""down"", ""btc_trend_4h"": false, ""btc_trend_1h"": false, ""btc_atr_pct_1h"": 0.8473, ""btc_funding_pct"": 0.0054, ""btc_oi_change_pct"": 0.04156213682371401}","{""teknik"": 5.210659898477162, ""türev"": 1.5, ""rejim"": 0.5, ""haber"": -0.027777777777777776, ""itiraz"": -0.0}","{""support"": {""low"": 124.67, ""high"": 124.67, ""width"": 0.2878571428571432, ""tfs"": ""1H"", ""age_bars"": 91, ""level"": 124.67, ""strength"": 1.0, ""kind"": ""support"", ""distance_pct"": 1.2358393408856865}, ""resistance"": {""low"": 127.64, ""high"": 127.64, ""width"": 0.2878571428571432, ""tfs"": ""1H"", ""age_bars"": 78, ""level"": 127.64, ""strength"": 1.0, ""kind"": ""resistance"", ""distance_pct"": 1.1170086350312893}}"
+2026-12-14 20:50,CRCL,SHORT,hourly,GOLGE,7.6,43.80,44.55,42.30,23,233,open,,,,0.06988034188034191,,,bearish,"{""technical"": [""1s trend aşağı"", ""4s trend aşağı"", ""24s dip kırılımı (hacim 5.8x)"", ""yakın destek bölgesi 43.59-43.59 (4H, güç 1.0, %0.48 uzak)"", ""yakın direnç bölgesi 45.31-45.52 (1H, güç 4.0, %3.70 uzak)""], ""derivatives"": [""funding +0.007%: işlem kalabalık değil""], ""regime"": [""BTC 4s trendiyle uyumlu""], ""news"": [""bu coine özel haber yok""], ""risk_objections"": [""likidite düşük""]}","{""rsi_1h"": 26.42335890080996, ""atr_pct_1h"": 1.1448, ""volume_ratio"": 5.755, ""breakout"": ""down"", ""btc_trend_4h"": false, ""btc_trend_1h"": false, ""btc_atr_pct_1h"": 0.8473, ""btc_funding_pct"": 0.0054, ""btc_oi_change_pct"": 0.04156213682371401}","{""teknik"": 5.572386058981234, ""türev"": 0.5, ""rejim"": 0.5, ""haber"": -0.027777777777777776, ""itiraz"": -0.5}","{""support"": {""low"": 43.59, ""high"": 43.59, ""width"": 0.1582142857142857, ""tfs"": ""4H"", ""age_bars"": 45, ""level"": 43.59, ""strength"": 1.0, ""kind"": ""support"", ""distance_pct"": 0.47945205479450625}, ""resistance"": {""low"": 45.31, ""high"": 45.52, ""width"": 0.12535714285714278, ""tfs"": ""1H"", ""age_bars"": 10, ""level"": 45.42, ""strength"": 4.0, ""kind"": ""resistance"", ""distance_pct"": 3.6986301369863117}}"
+2026-12-14 20:50,ZEC,SHORT,hourly,GOLGE,7.5,690.04,706.31,657.49,17,170,open,,,,0.05088522517777192,,,bearish,"{""technical"": [""1s trend aşağı"", ""4s trend aşağı"", ""24s dip kırılımı (hacim 3.1x)"", ""yakın destek bölgesi 688.39-688.69 (1H+4H, güç 3.8, %0.21 uzak)"", ""yakın direnç bölgesi 718.90-721.39 (1H, güç 2.0, %4.36 uzak)""], ""derivatives"": [""funding +0.010%: işlem kalabalık değil""], ""regime"": [""BTC 4s trendiyle uyumlu""], ""news"": [""bu coine özel haber yok""], ""risk_objections"": []}","{""rsi_1h"": 27.09785786198057, ""atr_pct_1h"": 1.5722, ""volume_ratio"": 3.064, ""breakout"": ""down"", ""btc_trend_4h"": false, ""btc_trend_1h"": false, ""btc_atr_pct_1h"": 0.8473, ""btc_funding_pct"": 0.0054, ""btc_oi_change_pct"": 0.04156213682371401}","{""teknik"": 5.0085134766829755, ""türev"": 0.5, ""rejim"": 0.5, ""haber"": -0.027777777777777776, ""itiraz"": -0.0}","{""support"": {""low"": 688.39, ""high"": 688.69, ""width"": 3.9100000000000046, ""tfs"": ""1H+4H"", ""age_bars"": 18, ""level"": 688.59, ""strength"": 3.75, ""kind"": ""support"", ""distance_pct"": 0.21013274592776243}, ""resistance"": {""low"": 718.9, ""high"": 721.39, ""width"": 2.712142857142857, ""tfs"": ""1H"", ""age_bars"": 6, ""level"": 720.145, ""strength"": 2.0, ""kind"": ""resistance"", ""distance_pct"": 4.362790562865924}}"
