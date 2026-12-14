@@ -27,6 +27,42 @@
    "score": 3.75,
    "conf": "",
    "live": true,
+   "status": "closed",
+   "src": 1,
+   "confirm": 0,
+   "reason": "hedef",
+   "exit": 84.9027142857143,
+   "closed_ts": 1797233627717,
+   "r_gross": 1.5,
+   "r_net": 1.24
+  },
+  {
+   "entry": 0.7825,
+   "stop": 0.7848474999999999,
+   "target": 0.7789787499999999,
+   "stop_pct": 0.3,
+   "atr": 0.0013785714285714274,
+   "notional": 1000.0,
+   "margin": 100.0,
+   "risk": 2.9999999999999996,
+   "fee_r": 0.33333333333333337,
+   "fee_pct": 0.1,
+   "vr": 2.1,
+   "tf": "5m",
+   "bar_ts": 1797233100000,
+   "notes": [
+    "5dk 20 mumluk dip kırılımı, hacim 2.1x",
+    "15dk trend aşağı ✓",
+    "BTC 15dk trendiyle uyumlu ✓",
+    "RSI(5dk) 35"
+   ],
+   "name": "XRP",
+   "inst": "XRP-USDT-SWAP",
+   "dir": "SHORT",
+   "ts": 1797233627717,
+   "score": 2.1,
+   "conf": "",
+   "live": true,
    "status": "open",
    "src": 1,
    "confirm": 0
@@ -40,5 +76,5 @@
  "watch_exits": [],
  "news_seen": {},
  "universe_prev": [],
- "hb": 1797226299829
+ "hb": 1797233627717
 }
