@@ -1,3 +1,3 @@
-tarih_TSI,coin,yon,tur,guven_10,giris,stop,hedef,marjin_usd,pozisyon_usd,durum,sonuc,cikis,R_net
-2026-12-14 08:31,SNDK,SHORT,CANLI,,85.39,85.71,84.90,100,1000,closed,hedef,84.90,1.24
-2026-12-14 10:33,XRP,SHORT,CANLI,,0.78250,0.78485,0.77898,100,1000,closed,stop,0.78485,-1.33
+tarih_TSI,coin,yon,mod,sinyal_turu,guven_10,giris,stop,hedef,marjin_usd,pozisyon_usd,durum,kapanis_nedeni,cikis,R_gross,fee_R,R_net,PnL_net_USD,rejim,gerekceler,indikatorler,puan_bilesenleri,destek_direnc_bolgeleri
+2026-12-14 08:31,SNDK,SHORT,hourly,CANLI_KAGIT,,85.39,85.71,84.90,100,1000,closed,hedef,84.90,1.5,0.2628540017590175,1.24,,,{},{},{},{}
+2026-12-14 10:33,XRP,SHORT,hourly,CANLI_KAGIT,,0.78250,0.78485,0.77898,100,1000,closed,stop,0.78485,-1.0,0.33333333333333337,-1.33,,,{},{},{},{}
