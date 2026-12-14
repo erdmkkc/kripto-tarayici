@@ -33,6 +33,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           BALANCE_USDT: "1000"
           BULLETIN: "1"
+          LOSS_STREAK_PAUSE_ENABLED: "0" # kâğıt testinde seri-stop molası kapalı
+          DAILY_LOSS_LIMIT_ENABLED: "0" # kâğıt testinde günlük zarar limiti de kapalı
       - name: Durumu kaydet
         if: always()
         run: |
