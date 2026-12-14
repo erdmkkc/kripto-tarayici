@@ -1,5 +1,37 @@
 {
- "signals": [],
+ "signals": [
+  {
+   "entry": 85.39,
+   "stop": 85.71485714285714,
+   "target": 84.9027142857143,
+   "stop_pct": 0.3804393287939334,
+   "atr": 0.27071428571428313,
+   "notional": 1000.0,
+   "margin": 100.0,
+   "risk": 3.804393287939334,
+   "fee_r": 0.2628540017590175,
+   "fee_pct": 0.1,
+   "vr": 3.75,
+   "tf": "5m",
+   "bar_ts": 1797225900000,
+   "notes": [
+    "5dk 20 mumluk dip kırılımı, hacim 3.8x",
+    "15dk trend aşağı ✓",
+    "BTC 15dk trendiyle uyumlu ✓",
+    "RSI(5dk) 33"
+   ],
+   "name": "SNDK",
+   "inst": "SNDK-USDT-SWAP",
+   "dir": "SHORT",
+   "ts": 1797226299829,
+   "score": 3.75,
+   "conf": "",
+   "live": true,
+   "status": "open",
+   "src": 1,
+   "confirm": 0
+  }
+ ],
  "oi": {},
  "last_report": "",
  "last_error_ts": 0,
@@ -8,5 +40,5 @@
  "watch_exits": [],
  "news_seen": {},
  "universe_prev": [],
- "hb": 1797220194524
+ "hb": 1797226299829
 }
