@@ -1,12 +1,20 @@
 name: Scalp Tarama
 
-# PRIVATE repoda her 5 dk'lik cron, ayda 2.000 ucretsiz dakikayi asar.
-# Bu yuzden zamanlama KAPALI: yalnizca Actions > Scalp Tarama > Run workflow ile elle calisir.
-# Repo PUBLIC olursa asagidaki 3 satirin basindaki '#' isaretlerini kaldir:
+# GitHub-hosted cron kapali tutulur; surekli ve sik tarama icin scalp_loop.sh kullanilir.
+# Manuel calistirmada 0, 5 veya 7 dakikalik tarama penceresi secilebilir.
 on:
-  schedule:
-    - cron: "*/5 * * * *"
   workflow_dispatch:
+    inputs:
+      scan_for_minutes:
+        description: "Scalp taramasini kac dakika surdur (Actions job'u icinde)"
+        required: true
+        type: choice
+        default: "0"
+        options:
+          - "0"
+          - "5"
+          - "7"
+
 permissions:
   contents: write
 
@@ -23,11 +31,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Kod ve metrik testleri
+        run: |
+          python -m compileall -q scan.py trade_metrics.py tests
+          python -m unittest discover -s tests -v
       - name: Scalp taramasi
         run: python scan.py
         env:
           MODE: scalp
-          SCALP_LOOP_MIN: "0"
+          SCALP_LOOP_MIN: "${{ inputs.scan_for_minutes || '0' }}"
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           BALANCE_USDT: "1000"
