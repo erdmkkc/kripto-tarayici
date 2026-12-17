@@ -7,19 +7,20 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "hourly (saatlik) veya scalp"
+        description: "hourly (saatlik), h4 (4 saatlik) veya scalp"
         required: true
         type: choice
         default: "hourly"
         options:
           - "hourly"
+          - "h4"
           - "scalp"
       coins:
-        description: "Kac coin test edilsin (hourly icin 25, scalp icin 15 onerilir)"
+        description: "Kac coin test edilsin (hourly/h4 icin 60, scalp icin 15 onerilir)"
         required: true
         default: "25"
       days:
-        description: "Kac gunluk veri (hourly icin 150, scalp icin 24 onerilir)"
+        description: "Kac gunluk veri (hourly 330, h4 700, scalp 24 onerilir)"
         required: true
         default: "150"
 
