@@ -121,19 +121,22 @@ def sr_levels(cs, atr, k=3, weight=1.0, tf=""):
     for i in range(k, len(cs) - k):
         win = cs[i - k:i + k + 1]
         if cs[i]["h"] >= max(c["h"] for c in win):
-            piv.append((cs[i]["h"], i))
+            piv.append((cs[i]["h"], i, "resistance"))
         if cs[i]["l"] <= min(c["l"] for c in win):
-            piv.append((cs[i]["l"], i))
-    piv.sort()
+            piv.append((cs[i]["l"], i, "support"))
+    # A tepeyi ve dibi tek kümeye koymak, arada işlem görmemiş hayali bir
+    # seviyenin güç puanını şişirebilir. Her yönü kendi içinde kümeliyoruz.
+    piv.sort(key=lambda x: (x[2], x[0]))
     out = []
-    for p, i in piv:
-        if out and abs(p - out[-1]["price"]) <= 0.5 * atr:
+    for p, i, kind in piv:
+        if out and out[-1]["kind"] == kind and abs(p - out[-1]["price"]) <= 0.5 * atr:
             z = out[-1]
             z["n"] += 1
             z["price"] += (p - z["price"]) / z["n"]
             z["age"] = min(z["age"], len(cs) - 1 - i)
         else:
-            out.append({"price": p, "n": 1, "age": len(cs) - 1 - i, "w": weight, "tf": tf})
+            out.append({"price": p, "n": 1, "age": len(cs) - 1 - i,
+                        "w": weight, "tf": tf, "kind": kind})
     for z in out:
         z["s"] = z["n"] * z["w"]
     return out
@@ -154,7 +157,7 @@ DEFAULT_CFG = {
     "look": 24,              # kırılım penceresi (giriş TF mumu)
     "min_stop_atr": 0.8,
     "max_stop_atr": 2.5,
-    "min_stop_pct": 0.0,     # fiyatın % si olarak alt sınır (scalp için)
+    "min_stop_pct": 0.0,     # fiyatın yüzdesi olarak minimum stop mesafesi
     "tp1_r": 1.0,
     "min_rr2": 1.8,          # TP2 en az bu R olmalı; önünde yer yoksa işlem yok
     "max_rr2": 3.5,
@@ -175,13 +178,15 @@ def find_setup(name, ce, ct, ch, btc, cfg=None):
     c.update(cfg or {})
     if len(ce) < c["min_bars"] or len(ct) < 55:
         return None, "mum verisi yetersiz"
+    if not ch or len(ch) < 55:
+        return None, "üst zaman dilimi (günlük) verisi yetersiz"
     a = atr_abs(ce)
     if not a:
         return None, "ATR hesaplanamadı"
     price = ce[-1]["c"]
     cl = [x["c"] for x in ce]
     ts_ = trend_state(ct)
-    hs_ = trend_state(ch) if ch and len(ch) >= 55 else {"dir": "range", "strong": False}
+    hs_ = trend_state(ch)
 
     last, prev = ce[-1], ce[-1 - c["look"]:-1]
     avg_qv = sum(x["qv"] for x in prev) / len(prev)
@@ -336,7 +341,10 @@ def find_setup(name, ce, ct, ch, btc, cfg=None):
                  "brk": ("up" if s == 1 else "down") if cand["type"] == "BO" else None,
                  "notes": notes, "ts": last["ts"], "setup": cand["type"], "stop": stop, "tp1": tp1, "tp2": tp2,
                  "rr2": rr2, "stop_d": stop_d, "t_dir": ts_["dir"], "h_dir": hs_["dir"], "adx": ts_.get("adx"),
-                 "exception": exception, "levels": _near_levels(levels, price)}
+                 "exception": exception, "setup_zone": cand["zone"], "setup_zone_name": cand["zone_name"],
+                 "macd_hist": macd[-1] if macd and len(macd) > 1 else None,
+                 "macd_prev": macd[-2] if macd and len(macd) > 1 else None,
+                 "levels": _near_levels(levels, price)}
         if best is None or setup["strength"] > best["strength"]:
             best = setup
     if best is None:
@@ -362,16 +370,20 @@ def advance_trade(tr, candles, fee_pct=0.12):
     risk = abs(tr["entry"] - tr["stop"])
     tp1 = tr.get("tp1")
     for c in candles:
+        tp1_this_bar = False
         if not tr.get("tp1_hit"):
             if (c["l"] <= tr["stop"]) if long else (c["h"] >= tr["stop"]):
                 return _close(tr, tr["stop"], "stop", c["ts"], risk, fee_pct)
             if tp1 is not None and ((c["h"] >= tp1) if long else (c["l"] <= tp1)):
                 tr["tp1_hit"] = True
                 tr["tp1_ts"] = c["ts"]
+                tp1_this_bar = True
         else:
             if (c["l"] <= tr["entry"]) if long else (c["h"] >= tr["entry"]):
                 return _close(tr, tr["entry"], "başa baş (TP1 sonrası)", c["ts"], risk, fee_pct)
-        if tr.get("tp1_hit") or tp1 is None:
+        # Mum OHLC sırası bilinmediğinden aynı mumda TP1 ve TP2'yi
+        # gerçekleşmiş sayma; TP2 için sonraki kapanmış mum teyit etsin.
+        if (tr.get("tp1_hit") and not tp1_this_bar) or tp1 is None:
             if (c["h"] >= tr["target"]) if long else (c["l"] <= tr["target"]):
                 return _close(tr, tr["target"], "hedef", c["ts"], risk, fee_pct)
     return False
