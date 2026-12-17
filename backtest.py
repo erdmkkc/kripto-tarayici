@@ -1,0 +1,298 @@
+"""Geçmiş veri testi: canlı botla AYNI strateji motorunu (engine.py) OKX geçmişi üzerinde çalıştırır.
+
+Kullanım (GitHub Actions > Backtest > Run workflow) ya da yerelde:
+    BT_MODE=hourly BT_COINS=25 BT_DAYS=150 python backtest.py
+    BT_MODE=scalp  BT_COINS=15 BT_DAYS=24  python backtest.py
+
+Çıktı: data/backtest_<mod>.md (okunur özet) ve data/backtest_<mod>.json (ham işlemler).
+Not: türev/haber ajanları geçmişte yok; burada yalnızca teknik motor (trend + seviye + stop/hedef) ölçülür.
+Sonuçlar KOMİSYON+KAYMA sonrası net R'dir. Tüm işlemler kayıt edilir; eşikler işlem sonrası süzülerek
+(güç, R:R, ADX, yön, kurulum tipi) hangi filtrenin işe yaradığı görülür.
+"""
+import json
+import os
+import sys
+import time
+from bisect import bisect_right
+from concurrent.futures import ThreadPoolExecutor
+
+import engine
+import scan
+
+MODE = os.environ.get("BT_MODE", "hourly")
+N_COINS = int(os.environ.get("BT_COINS", "25" if MODE == "hourly" else "15"))
+DAYS = int(os.environ.get("BT_DAYS", "150" if MODE == "hourly" else "24"))
+HOUR = 3600_000
+
+if MODE == "hourly":
+    BAR, BASE, TF_T, TF_H = "1H", HOUR, 4 * HOUR, 24 * HOUR
+    CFG, FEE, HOLD, COOL, MIN_WARM = dict(scan.CFG_H), scan.FEE_ROUNDTRIP_PCT, 36, 6, 56 * 24
+else:
+    BAR, BASE, TF_T, TF_H = "5m", 300_000, HOUR, 4 * HOUR
+    CFG, FEE, HOLD, COOL, MIN_WARM = dict(scan.CFG_SCALP), scan.SCALP_FEE_PCT, 18, 6, 230 * 12
+CFG["min_strength"] = min(CFG["min_strength"], 3.5)      # hepsini kaydet, sonra süz
+
+
+def history(inst, bars):
+    """OKX geçmiş mumları (eskiden yeniye, kapanmış)."""
+    out, after = [], None
+    while len(out) < bars:
+        params = {"instId": inst, "bar": BAR, "limit": "100"}
+        if after:
+            params["after"] = str(after)
+        rows = scan.okx("/api/v5/market/history-candles", params)
+        if not rows:
+            break
+        for r in rows:
+            if r[8] != "1":
+                continue
+            close = float(r[4])
+            qv = float(r[7]) if len(r) > 7 and r[7] else float(r[6]) * close
+            out.append({"ts": int(r[0]), "o": float(r[1]), "h": float(r[2]), "l": float(r[3]), "c": close, "qv": qv})
+        after = int(rows[-1][0])
+        time.sleep(0.12)
+    out.sort(key=lambda c: c["ts"])
+    return out[-bars:]
+
+
+class Frames:
+    """Bir serinin üst zaman dilimi görünümleri; her an için yalnızca KAPANMIŞ üst mumları verir."""
+    def __init__(self, series):
+        self.S = series
+        self.Rt = engine.resample(series, TF_T, BASE)
+        self.Rh = engine.resample(series, TF_H, BASE)
+        self.at = [r["ts"] + TF_T - BASE for r in self.Rt]
+        self.ah = [r["ts"] + TF_H - BASE for r in self.Rh]
+
+    def at_ts(self, t):
+        jt, jh = bisect_right(self.at, t), bisect_right(self.ah, t)
+        return jt, jh
+
+
+def run_coin(name, series, btc_frames, start_ts):
+    fr = Frames(series)
+    trades = []
+    btc_cache = {}
+    busy_until = -1
+    i = 0
+    n = len(series)
+    while i < n - 2:
+        c = series[i]
+        t = c["ts"]
+        if t < start_ts or i <= busy_until:
+            i += 1
+            continue
+        jt, jh = fr.at_ts(t)
+        ce = series[max(0, i - 299):i + 1]
+        ct = fr.Rt[max(0, jt - 100):jt]
+        ch = fr.Rh[max(0, jh - 100):jh]
+        bctx = None
+        if btc_frames is not None and name != "BTC":
+            bj = btc_frames.at_ts(t)
+            if bj not in btc_cache:
+                bct = btc_frames.Rt[max(0, bj[0] - 100):bj[0]]
+                bch = btc_frames.Rh[max(0, bj[1] - 100):bj[1]]
+                btc_cache[bj] = {"t": engine.trend_state(bct)["dir"],
+                                 "h": engine.trend_state(bch)["dir"] if len(bch) >= 55 else "range"}
+            bctx = btc_cache[bj]
+        setup, why = engine.find_setup(name, ce, ct, ch, bctx, CFG)
+        if not setup:
+            i += 1
+            continue
+        tr = {"dir": setup["dir"], "entry": setup["price"], "stop": setup["stop"], "tp1": setup["tp1"],
+              "target": setup["tp2"], "tp1_r": 1.0, "fee_pct": FEE}
+        fut = series[i + 1:i + 1 + HOLD]
+        closed = engine.advance_trade(tr, fut, FEE)
+        if not closed and fut:
+            engine.mark_expired(tr, fut[-1]["c"], fut[-1]["ts"], FEE, "süre doldu")
+        elif not closed:
+            break
+        held = max(1, int((tr["closed_ts"] - t) // BASE))
+        trades.append({
+            "coin": name, "ts": t, "dir": setup["dir"], "setup": setup["setup"], "strength": setup["strength"],
+            "rr2": round(setup["rr2"], 2), "stop_atr": round(setup["stop_d"] / setup["atr"], 2),
+            "adx": round(setup["adx"] or 0, 1), "t_dir": setup["t_dir"], "h_dir": setup["h_dir"],
+            "exception": bool(setup["exception"]), "vr": round(setup["vr"], 2),
+            "rsi": round(setup["rsi"] or 0, 1), "btc_t": (bctx or {}).get("t", "-"),
+            "reason": tr["reason"], "tp1_hit": bool(tr.get("tp1_hit")), "bars": held,
+            "r_gross": tr["r_gross"], "r_net": tr["r_net"]})
+        busy_until = i + held + COOL
+        i += 1
+    return trades
+
+
+# ------------------------------------------------------------------ raporlama
+def stat(L):
+    n = len(L)
+    if not n:
+        return None
+    w = [t["r_net"] for t in L if t["r_net"] > 0]
+    l = [t["r_net"] for t in L if t["r_net"] < 0]
+    net = sum(t["r_net"] for t in L)
+    eq = pk = dd = 0.0
+    for t in sorted(L, key=lambda x: x["ts"]):
+        eq += t["r_net"]
+        pk = max(pk, eq)
+        dd = max(dd, pk - eq)
+    return {"n": n, "win": 100 * len(w) / n, "net": net, "exp": net / n,
+            "pf": (sum(w) / abs(sum(l))) if l else None, "dd": dd,
+            "tp1": 100 * sum(1 for t in L if t["tp1_hit"]) / n,
+            "full": 100 * sum(1 for t in L if t["reason"] == "hedef") / n}
+
+
+def row(label, L):
+    s = stat(L)
+    if not s:
+        return f"| {label} | 0 | - | - | - | - | - |"
+    pf = "-" if s["pf"] is None else f"{s['pf']:.2f}"
+    return (f"| {label} | {s['n']} | %{s['win']:.0f} | %{s['full']:.0f} | {s['net']:+.1f} | "
+            f"{s['exp']:+.3f} | {pf} |")
+
+
+def walk_forward(trades):
+    """Filtreleri ilk %67'lik dönemde seç, son %33'lük (hiç görülmemiş) dönemde sına.
+    Çok sayıda filtre denendiği için bazıları şans eseri iyi görünür; asıl güvenilir olan TEST sütunlarıdır."""
+    out = ["", "## Zaman bölünmesi (walk-forward): eğitimde seç, testte doğrula"]
+    if len(trades) < 80:
+        return out + ["Yeterli işlem yok (en az ~80 gerekir)."]
+    ts = sorted(t["ts"] for t in trades)
+    cut = ts[int(len(ts) * 0.67)]
+    tr = [t for t in trades if t["ts"] < cut]
+    te = [t for t in trades if t["ts"] >= cut]
+    out.append(f"Eğitim: {len(tr)} işlem, test: {len(te)} işlem.")
+    out += ["| Tüm işlemler | İşlem | Kazanma | Beklenti | PF |", "|---|---|---|---|---|"]
+    for lab, L in (("Eğitim", tr), ("Test", te)):
+        s = stat(L)
+        if s:
+            out.append(f"| {lab} | {s['n']} | %{s['win']:.0f} | {s['exp']:+.3f} | {'-' if s['pf'] is None else round(s['pf'], 2)} |")
+    combos = []
+    for st in (None, "PB", "BO"):
+        for sth in (3.5, 4.5, 5.5, 6.0):
+            for adx_min in (0, 18, 25):
+                for al in (False, True):
+                    for rr in (1.8, 2.2):
+                        def f(t, st=st, sth=sth, adx_min=adx_min, al=al, rr=rr):
+                            return ((st is None or t["setup"] == st) and t["strength"] >= sth and t["adx"] >= adx_min
+                                    and t["rr2"] >= rr
+                                    and (not al or t["h_dir"] == ("up" if t["dir"] == "LONG" else "down")))
+                        a = [t for t in tr if f(t)]
+                        if len(a) < 25:
+                            continue
+                        s = stat(a)
+                        if s["exp"] <= 0:
+                            continue
+                        lab = (f"{st or 'PB+BO'}, güç≥{sth}, ADX≥{adx_min}, R:R≥{rr}" + (", günlük uyumlu" if al else ""))
+                        combos.append((s["exp"], lab, f))
+    combos.sort(key=lambda x: -x[0])
+    out += ["", "En iyi eğitim filtreleri ve TEST sonuçları:",
+            "| Filtre | Eğitim işlem | Eğitim kazanma | Eğitim beklenti | TEST işlem | TEST kazanma | TEST beklenti | TEST PF |",
+            "|---|---|---|---|---|---|---|---|"]
+    for exp, lab, f in combos[:10]:
+        a, b = stat([t for t in tr if f(t)]), stat([t for t in te if f(t)])
+        if b:
+            out.append(f"| {lab} | {a['n']} | %{a['win']:.0f} | {a['exp']:+.3f} | {b['n']} | %{b['win']:.0f} | "
+                       f"{b['exp']:+.3f} | {'-' if b['pf'] is None else round(b['pf'], 2)} |")
+        else:
+            out.append(f"| {lab} | {a['n']} | %{a['win']:.0f} | {a['exp']:+.3f} | 0 | - | - | - |")
+    if not combos:
+        out.append("Eğitim döneminde pozitif beklentili filtre bulunamadı.")
+    return out
+
+
+def report(trades, coins, days):
+    H = "| Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |\n|---|---|---|---|---|---|---|"
+    out = [f"# Backtest ({MODE}) — {len(coins)} coin, ~{days} gün, komisyon+kayma sonrası net R",
+           "", f"Üretim: {time.strftime('%Y-%m-%d %H:%M', time.gmtime())} UTC. Kurulum: aynı `engine.py`.",
+           "Not: türev/haber ajanları yok; yalnızca teknik motor. Geçmiş sonuç geleceği garanti etmez; "
+           "evren bugünün en hacimli coinleri (hayatta kalma yanlılığı var).", "", "## Genel", H, row("Hepsi", trades), ""]
+    out += ["## Yön", H, row("LONG", [t for t in trades if t["dir"] == "LONG"]),
+            row("SHORT", [t for t in trades if t["dir"] == "SHORT"]), ""]
+    out += ["## Kurulum tipi", H]
+    for k, lab in (("PB", "Geri çekilme (PB)"), ("BO", "Kırılım (BO)")):
+        out.append(row(lab, [t for t in trades if t["setup"] == k]))
+    out.append(row("Yatay piyasada aralık kırılımı (istisna)", [t for t in trades if t["exception"]]))
+    out += ["", "## Puan eşiği (güç ≥ X)", H]
+    for th in (3.5, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0):
+        out.append(row(f"güç ≥ {th}", [t for t in trades if t["strength"] >= th]))
+    out += ["", "## R:R (TP2) aralığı", H]
+    for lo, hi in ((1.8, 2.2), (2.2, 2.8), (2.8, 3.6)):
+        out.append(row(f"{lo}-{hi}R", [t for t in trades if lo <= t["rr2"] < hi]))
+    out += ["", "## 4s ADX", H]
+    for lo, hi in ((0, 18), (18, 25), (25, 35), (35, 200)):
+        out.append(row(f"ADX {lo}-{hi}", [t for t in trades if lo <= t["adx"] < hi]))
+    out += ["", "## Günlük/üst trend uyumu", H,
+            row("Aynı yönde", [t for t in trades if t["h_dir"] == ("up" if t["dir"] == "LONG" else "down")]),
+            row("Yatay", [t for t in trades if t["h_dir"] == "range"]), ""]
+    out += ["## Stop mesafesi (ATR)", H]
+    for lo, hi in ((0, 1.0), (1.0, 1.5), (1.5, 2.0), (2.0, 9)):
+        out.append(row(f"{lo}-{hi} ATR", [t for t in trades if lo <= t["stop_atr"] < hi]))
+    out += ["", "## Çıkış nedeni", H]
+    for k in sorted({t["reason"] for t in trades}):
+        out.append(row(k, [t for t in trades if t["reason"] == k]))
+    by = {}
+    for t in trades:
+        by.setdefault(t["coin"], []).append(t)
+    ranked = sorted(by.items(), key=lambda kv: sum(x["r_net"] for x in kv[1]))
+    out += ["", "## En kötü 5 / en iyi 5 coin (net R)", H]
+    for name, L in ranked[:5] + ranked[-5:]:
+        out.append(row(name, L))
+    out += walk_forward(trades)
+    s = stat(trades)
+    out += ["", "## Yorum"]
+    if not s:
+        out.append("Hiç işlem üretilmedi.")
+    elif s["n"] < 100:
+        out.append(f"Yalnızca {s['n']} işlem var: sonuçlar istatistiksel olarak zayıf. Coin sayısını/gün sayısını artırın.")
+    else:
+        verdict = ("pozitif beklenti" if s["exp"] > 0.05 else "sıfıra yakın beklenti" if s["exp"] > -0.05 else "negatif beklenti")
+        out.append(f"{s['n']} işlemde {verdict}: işlem başına {s['exp']:+.3f}R, PF {('-' if s['pf'] is None else round(s['pf'], 2))}, "
+                   f"maks. düşüş {s['dd']:.1f}R. Segment tablolarında beklentisi pozitif ve örnek sayısı yeterli olan filtreleri canlıya alın.")
+    return "\n".join(out) + "\n"
+
+
+def main():
+    t0 = time.time()
+    tick = scan.fetch_okx_tickers()
+    cats = scan.safe(scan.fetch_okx_categories, default={}) or {}
+    names = [n for n in tick if n not in scan.EXCLUDE and not scan.is_non_crypto(n, cats)]
+    names.sort(key=lambda n: tick[n]["vol"], reverse=True)
+    names = [n for n in names][:N_COINS]
+    if "BTC" not in names:
+        names.insert(0, "BTC")
+    bars = DAYS * 24 * (HOUR // BASE) + 40
+    print(f"{MODE}: {len(names)} coin, {bars} mum/coin indiriliyor...", flush=True)
+
+    def dl(n):
+        try:
+            return n, history(tick[n]["inst"], bars)
+        except Exception as e:
+            print(f"{n} indirilemedi: {e}")
+            return n, []
+    with ThreadPoolExecutor(4) as ex:
+        data = dict(ex.map(dl, names))
+    print(f"indirme {time.time() - t0:.0f}s", flush=True)
+    btc = data.get("BTC") or []
+    btc_frames = Frames(btc) if len(btc) > 500 else None
+    trades = []
+    for n, series in data.items():
+        if len(series) < MIN_WARM + 200:
+            print(f"{n}: yetersiz veri ({len(series)})")
+            continue
+        start_ts = series[0]["ts"] + MIN_WARM * BASE
+        tr = run_coin(n, series, btc_frames, start_ts)
+        print(f"{n}: {len(tr)} işlem", flush=True)
+        trades += tr
+    days = (max((c["ts"] for s in data.values() for c in s[-1:]), default=0) -
+            min((s[0]["ts"] for s in data.values() if s), default=0)) / 86400_000 - MIN_WARM * BASE / 86400_000
+    os.makedirs("data", exist_ok=True)
+    with open(f"data/backtest_{MODE}.json", "w", encoding="utf-8") as f:
+        json.dump({"mode": MODE, "coins": names, "trades": trades}, f, ensure_ascii=False)
+    md = report(trades, names, int(days))
+    with open(f"data/backtest_{MODE}.md", "w", encoding="utf-8") as f:
+        f.write(md)
+    print(md)
+    print(f"bitti {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()
