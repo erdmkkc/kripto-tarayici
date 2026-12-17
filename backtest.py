@@ -3,7 +3,6 @@
 Kullanım (GitHub Actions > Backtest > Run workflow) ya da yerelde:
     BT_MODE=hourly BT_COINS=25 BT_DAYS=150 python backtest.py
     BT_MODE=h4     BT_COINS=60 BT_DAYS=700 python backtest.py   # 4 saatlik: ayni ayarlar, sadece zaman dilimi
-    BT_MODE=scalp  BT_COINS=15 BT_DAYS=24  python backtest.py
 
 Çıktı: data/backtest_<mod>.md (okunur özet) ve data/backtest_<mod>.json (ham işlemler).
 Not: türev/haber ajanları geçmişte yok; burada yalnızca teknik motor (trend + seviye + stop/hedef) ölçülür.
@@ -22,8 +21,8 @@ import engine
 import scan
 
 MODE = os.environ.get("BT_MODE", "hourly")
-N_COINS = int(os.environ.get("BT_COINS", "25" if MODE in ("hourly", "h4") else "15"))
-DAYS = int(os.environ.get("BT_DAYS", "150" if MODE == "hourly" else "700" if MODE == "h4" else "24"))
+N_COINS = int(os.environ.get("BT_COINS", "25" if MODE == "hourly" else "60"))
+DAYS = int(os.environ.get("BT_DAYS", "150" if MODE == "hourly" else "700"))
 RANDOM_TEST = os.environ.get("BT_RANDOM", "1") == "1"   # rastgele giris kontrol testi
 HOUR = 3600_000
 
@@ -36,14 +35,12 @@ elif MODE == "h4":
     BAR, BASE, TF_T, TF_H = "4H", 4 * HOUR, 16 * HOUR, 24 * HOUR
     CFG, FEE, HOLD, COOL, MIN_WARM = dict(scan.CFG_H), scan.FEE_ROUNDTRIP_PCT, 36, 6, 56 * 6
 else:
-    BAR, BASE, TF_T, TF_H = "5m", 300_000, HOUR, 4 * HOUR
-    CFG, FEE, HOLD, COOL, MIN_WARM = dict(scan.CFG_SCALP), scan.SCALP_FEE_PCT, 18, 6, 230 * 12
+    raise ValueError("BT_MODE yalnızca 'hourly' veya 'h4' olabilir")
 CFG["min_strength"] = min(CFG["min_strength"], 3.5)      # hepsini kaydet, sonra süz
 # Ayni veri uzerinde birden fazla ayar karsilastirilir (indirme en pahali kisim)
-VARIANTS = ({"temel": {},
+VARIANTS = {"temel": {},
              "pb_siki": {"enable_bo": False, "min_rr2": 2.2, "max_stop_atr": 1.5},
              "pb_cok_siki": {"enable_bo": False, "min_rr2": 2.5, "max_stop_atr": 1.2}}
-            if MODE in ("hourly", "h4") else {"temel": {}})
 SEEN_DAYS = 95      # ilk backtest'te (ayarlari belirlerken) gorulen son gun sayisi: bundan eskisi "yeni donem"
 
 
@@ -209,16 +206,17 @@ def row(label, L):
 
 
 def walk_forward(trades):
-    """Filtreleri ilk %67'lik dönemde seç, son %33'lük (hiç görülmemiş) dönemde sına.
-    Çok sayıda filtre denendiği için bazıları şans eseri iyi görünür; asıl güvenilir olan TEST sütunlarıdır."""
-    out = ["", "## Zaman bölünmesi (walk-forward): eğitimde seç, testte doğrula"]
+    """Filtreleri erken dönemde seç, zamanla ayrılmış ve embargo uygulanmış testte doğrula."""
+    out = ["", "## Zaman bölünmesi (walk-forward): eğitim, embargo, test"]
     if len(trades) < 80:
         return out + ["Yeterli işlem yok (en az ~80 gerekir)."]
-    ts = sorted(t["ts"] for t in trades)
-    cut = ts[int(len(ts) * 0.67)]
-    tr = [t for t in trades if t["ts"] < cut]
-    te = [t for t in trades if t["ts"] >= cut]
-    out.append(f"Eğitim: {len(tr)} işlem, test: {len(te)} işlem.")
+    timeline = sorted({t["ts"] for t in trades})
+    cut = timeline[int(len(timeline) * 0.67)]
+    embargo_ms = HOLD * BASE
+    tr = [t for t in trades if t["ts"] < cut - embargo_ms]
+    te = [t for t in trades if t["ts"] >= cut + embargo_ms]
+    omitted = sum(1 for t in trades if cut - embargo_ms <= t["ts"] < cut + embargo_ms)
+    out.append(f"Eğitim: {len(tr)} işlem, test: {len(te)} işlem, sınır çevresindeki embargo dönemi çıkarıldı ({omitted} işlem).")
     out += ["| Tüm işlemler | İşlem | Kazanma | Beklenti | PF |", "|---|---|---|---|---|"]
     for lab, L in (("Eğitim", tr), ("Test", te)):
         s = stat(L)
@@ -282,6 +280,9 @@ def report(trades, coins, days, vname="temel", cut=None):
     out += ["", "## Günlük/üst trend uyumu", H,
             row("Aynı yönde", [t for t in trades if t["h_dir"] == ("up" if t["dir"] == "LONG" else "down")]),
             row("Yatay", [t for t in trades if t["h_dir"] == "range"]), ""]
+    out += ["", "## BTC 4s rejimi", H]
+    for regime in ("up", "down", "range", "-"):
+        out.append(row(f"BTC {regime}", [t for t in trades if t.get("btc_t", "-") == regime]))
     out += ["## Stop mesafesi (ATR)", H]
     for lo, hi in ((0, 1.0), (1.0, 1.5), (1.5, 2.0), (2.0, 9)):
         out.append(row(f"{lo}-{hi} ATR", [t for t in trades if lo <= t["stop_atr"] < hi]))
@@ -346,7 +347,7 @@ def main():
     latest = max((s[-1]["ts"] for s in data.values() if s), default=0)
     first = min((s[0]["ts"] for s in data.values() if s), default=0)
     days = (latest - first) / 86400_000 - MIN_WARM * BASE / 86400_000
-    cut = latest - SEEN_DAYS * 86400_000 if MODE in ("hourly", "h4") else None
+    cut = latest - SEEN_DAYS * 86400_000
     os.makedirs("data", exist_ok=True)
     summary = [f"# Backtest özeti ({MODE}) — {len(names)} coin, ~{int(days)} gün",
                "", "Net R = komisyon+kayma sonrası. 'Yeni dönem' = ayarları seçerken görmediğimiz, daha eski veri.", "",
