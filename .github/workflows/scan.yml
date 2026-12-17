@@ -23,7 +23,7 @@ jobs:
           python-version: "3.12"
       - name: Kod ve metrik testleri
         run: |
-          python -m compileall -q scan.py trade_metrics.py tests
+          python -m compileall -q scan.py trade_metrics.py engine.py dashboard.py backtest.py tests
           python -m unittest discover -s tests -v
       - name: Taramayi calistir
         run: python scan.py
@@ -40,7 +40,7 @@ jobs:
         run: |
           git config user.name "scan-bot"
           git config user.email "scan-bot@users.noreply.github.com"
-          git add data || true
+          git add data docs || true
           if ! git diff --cached --quiet; then
             git commit -m "state guncelle"
             for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
