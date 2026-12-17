@@ -1170,6 +1170,7 @@ def run():
     seen_opp = state.setdefault("opportunity_seen", {})
     if not isinstance(seen_opp, dict):
         seen_opp = state["opportunity_seen"] = {}
+    sent_opportunities = 0
     for c, plan in opportunity_plans:
         tech = c["tech"]
         key = f"hourly|{c['name']}|{tech['dir']}|{tech['setup']}"
@@ -1184,6 +1185,12 @@ def run():
                                           c["confirm_5m_data"],
                                           c.get("correlation_note", "Korelasyon teyidi henüz hesaplanmadı")))
         seen_opp[key] = now_ms
+        sent_opportunities += 1
+    if sent_opportunities == 0:
+        repeat_note = (f"5dk teyidini geçen plan: {len(opportunity_plans)}; varsa yakın zamanda bildirilmiş olabilir."
+                       if opportunity_plans else "5dk teyidi ve diğer filtreleri geçen yeni plan bulunmadı.")
+        send_telegram(f"🔎 Tarama tamamlandı — bu turda bildirilecek yeni fırsat yok.\n"
+                      f"Taranan coin: {len(universe)} • incelenen aday: {len(cands)}\n{repeat_note}")
     state["opportunity_seen"] = {k: ts for k, ts in seen_opp.items() if now_ms - ts < 48 * 3600_000}
 
     save_state(state)
