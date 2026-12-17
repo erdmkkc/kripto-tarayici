@@ -2,6 +2,7 @@
 
 Kullanım (GitHub Actions > Backtest > Run workflow) ya da yerelde:
     BT_MODE=hourly BT_COINS=25 BT_DAYS=150 python backtest.py
+    BT_MODE=h4     BT_COINS=60 BT_DAYS=700 python backtest.py   # 4 saatlik: ayni ayarlar, sadece zaman dilimi
     BT_MODE=scalp  BT_COINS=15 BT_DAYS=24  python backtest.py
 
 Çıktı: data/backtest_<mod>.md (okunur özet) ve data/backtest_<mod>.json (ham işlemler).
@@ -11,6 +12,7 @@ Sonuçlar KOMİSYON+KAYMA sonrası net R'dir. Tüm işlemler kayıt edilir; eşi
 """
 import json
 import os
+import random
 import sys
 import time
 from bisect import bisect_right
@@ -20,13 +22,19 @@ import engine
 import scan
 
 MODE = os.environ.get("BT_MODE", "hourly")
-N_COINS = int(os.environ.get("BT_COINS", "25" if MODE == "hourly" else "15"))
-DAYS = int(os.environ.get("BT_DAYS", "150" if MODE == "hourly" else "24"))
+N_COINS = int(os.environ.get("BT_COINS", "25" if MODE in ("hourly", "h4") else "15"))
+DAYS = int(os.environ.get("BT_DAYS", "150" if MODE == "hourly" else "700" if MODE == "h4" else "24"))
+RANDOM_TEST = os.environ.get("BT_RANDOM", "1") == "1"   # rastgele giris kontrol testi
 HOUR = 3600_000
 
 if MODE == "hourly":
     BAR, BASE, TF_T, TF_H = "1H", HOUR, 4 * HOUR, 24 * HOUR
     CFG, FEE, HOLD, COOL, MIN_WARM = dict(scan.CFG_H), scan.FEE_ROUNDTRIP_PCT, 36, 6, 56 * 24
+elif MODE == "h4":
+    # Ayni oranlar (giris : trend : ust = 1 : 4 : 24 yerine 4s : 16s : 1g), ayni ayarlar, ayni mum sayilari.
+    # MIN_WARM = 56 gun (mum sayisi olarak), boylece ust TF (gunluk) icin >=55 mum olur.
+    BAR, BASE, TF_T, TF_H = "4H", 4 * HOUR, 16 * HOUR, 24 * HOUR
+    CFG, FEE, HOLD, COOL, MIN_WARM = dict(scan.CFG_H), scan.FEE_ROUNDTRIP_PCT, 36, 6, 56 * 6
 else:
     BAR, BASE, TF_T, TF_H = "5m", 300_000, HOUR, 4 * HOUR
     CFG, FEE, HOLD, COOL, MIN_WARM = dict(scan.CFG_SCALP), scan.SCALP_FEE_PCT, 18, 6, 230 * 12
@@ -35,7 +43,7 @@ CFG["min_strength"] = min(CFG["min_strength"], 3.5)      # hepsini kaydet, sonra
 VARIANTS = ({"temel": {},
              "pb_siki": {"enable_bo": False, "min_rr2": 2.2, "max_stop_atr": 1.5},
              "pb_cok_siki": {"enable_bo": False, "min_rr2": 2.5, "max_stop_atr": 1.2}}
-            if MODE == "hourly" else {"temel": {}})
+            if MODE in ("hourly", "h4") else {"temel": {}})
 SEEN_DAYS = 95      # ilk backtest'te (ayarlari belirlerken) gorulen son gun sayisi: bundan eskisi "yeni donem"
 
 
@@ -122,6 +130,51 @@ def run_coin(name, series, btc_frames, start_ts, cfg):
             "rsi": round(setup["rsi"] or 0, 1), "btc_t": (bctx or {}).get("t", "-"),
             "reason": tr["reason"], "tp1_hit": bool(tr.get("tp1_hit")), "bars": held,
             "r_gross": tr["r_gross"], "r_net": tr["r_net"], "fee_r": tr["fee_r"]})
+        busy_until = i + held + COOL
+        i += 1
+    return trades
+
+
+def run_coin_random(name, series, start_ts, cfg, kind, p, rr_pool, rng):
+    """KONTROL TESTI: giris sinyali yok. Ayni cikis mantigi (stop, TP1, TP2, bekleme, komisyon) ile
+    rastgele zamanda islem acar. Stop mesafesi (ATR) ve TP2 (R) gercek islemlerin dagilimindan cekilir.
+    kind='yon': yon yazi-tura. kind='trend': yon = 16s trend yonu (yatayda islem yok), zaman rastgele.
+    Gercek strateji bunun belirgin ustunde degilse giris sinyalinin katkisi yok demektir."""
+    fr = Frames(series)
+    trades, busy_until, n = [], -1, len(series)
+    i = 0
+    while i < n - 2:
+        t = series[i]["ts"]
+        if t < start_ts or i <= busy_until or rng.random() > p:
+            i += 1
+            continue
+        ce = series[max(0, i - 299):i + 1]
+        a = engine.atr_abs(ce)
+        if not a:
+            i += 1
+            continue
+        if kind == "trend":
+            jt, _ = fr.at_ts(t)
+            td = engine.trend_state(fr.Rt[max(0, jt - 100):jt])["dir"]
+            if td == "range":
+                i += 1
+                continue
+            d = "LONG" if td == "up" else "SHORT"
+        else:
+            d = rng.choice(("LONG", "SHORT"))
+        s_ = 1 if d == "LONG" else -1
+        stop_atr, rr2 = rng.choice(rr_pool)
+        price, stop_d = series[i]["c"], stop_atr * a
+        tr = {"dir": d, "entry": price, "stop": price - s_ * stop_d, "tp1": price + s_ * stop_d,
+              "target": price + s_ * rr2 * stop_d, "tp1_r": 1.0, "fee_pct": FEE}
+        fut = series[i + 1:i + 1 + HOLD]
+        if not fut:
+            break
+        if not engine.advance_trade(tr, fut, FEE):
+            engine.mark_expired(tr, fut[-1]["c"], fut[-1]["ts"], FEE, "süre doldu")
+        held = max(1, int((tr["closed_ts"] - t) // BASE))
+        trades.append({"coin": name, "ts": t, "dir": d, "reason": tr["reason"], "tp1_hit": bool(tr.get("tp1_hit")),
+                       "r_gross": tr["r_gross"], "r_net": tr["r_net"], "fee_r": tr["fee_r"]})
         busy_until = i + held + COOL
         i += 1
     return trades
@@ -276,7 +329,7 @@ def main():
     names = [n for n in names][:N_COINS]
     if "BTC" not in names:
         names.insert(0, "BTC")
-    bars = DAYS * 24 * (HOUR // BASE) + 40
+    bars = DAYS * 24 * HOUR // BASE + 40
     print(f"{MODE}: {len(names)} coin, {bars} mum/coin indiriliyor...", flush=True)
 
     def dl(n):
@@ -293,11 +346,12 @@ def main():
     latest = max((s[-1]["ts"] for s in data.values() if s), default=0)
     first = min((s[0]["ts"] for s in data.values() if s), default=0)
     days = (latest - first) / 86400_000 - MIN_WARM * BASE / 86400_000
-    cut = latest - SEEN_DAYS * 86400_000 if MODE == "hourly" else None
+    cut = latest - SEEN_DAYS * 86400_000 if MODE in ("hourly", "h4") else None
     os.makedirs("data", exist_ok=True)
     summary = [f"# Backtest özeti ({MODE}) — {len(names)} coin, ~{int(days)} gün",
                "", "Net R = komisyon+kayma sonrası. 'Yeni dönem' = ayarları seçerken görmediğimiz, daha eski veri.", "",
                "| Ayar | Dönem | İşlem | Kazanma | Net R | Beklenti | PF |", "|---|---|---|---|---|---|---|"]
+    real_by_variant = {}
     for vname, over in VARIANTS.items():
         cfg = dict(CFG)
         cfg.update(over)
@@ -307,6 +361,7 @@ def main():
                 print(f"{n}: yetersiz veri ({len(series)})")
                 continue
             trades += run_coin(n, series, btc_frames, series[0]["ts"] + MIN_WARM * BASE, cfg)
+        real_by_variant[vname] = trades
         print(f"[{vname}] toplam {len(trades)} işlem, {time.time() - t0:.0f}s", flush=True)
         with open(f"data/backtest_{MODE}_{vname}.json", "w", encoding="utf-8") as f:
             json.dump({"mode": MODE, "variant": vname, "overrides": over, "coins": names, "trades": trades}, f,
@@ -325,6 +380,29 @@ def main():
                                f"{s_['exp']:+.3f} | {pf} |")
             else:
                 summary.append(f"| {vname} | {plab} | 0 | - | - | - | - |")
+    if RANDOM_TEST and real_by_variant.get("temel"):
+        # Gercek 'temel' islemlerin (stop ATR, TP2 R) dagilimi; zaman/yon rastgele
+        pool = [(t["stop_atr"], t["rr2"]) for t in real_by_variant["temel"]]
+        elig = sum(max(0, len(sr) - MIN_WARM) for sr in data.values() if len(sr) >= MIN_WARM + 200)
+        p = len(pool) / max(1, elig) * 1.6      # bekleme sureleri yuzunden kaybolan islemleri kabaca telafi eder
+        summary += ["", "## Kontrol testi: rastgele giriş (aynı çıkış mantığı, aynı komisyon)",
+                    "Giriş sinyali yok; zaman rastgele. 'yön' = yazı-tura yön, 'trend' = 16s trend yönünde. "
+                    "Gerçek strateji bunların belirgin üstünde değilse giriş sinyalinin katkısı yoktur.", "",
+                    "| Test | Dönem | İşlem | Kazanma | Net R | Beklenti | PF |", "|---|---|---|---|---|---|---|"]
+        for kind in ("yon", "trend"):
+            for seed in (1, 2, 3):
+                rng = random.Random(seed)
+                rt = []
+                for n, series in data.items():
+                    if len(series) < MIN_WARM + 200:
+                        continue
+                    rt += run_coin_random(n, series, series[0]["ts"] + MIN_WARM * BASE, CFG, kind, p, pool, rng)
+                s_ = stat(rt)
+                if s_:
+                    pf = "-" if s_["pf"] is None else f"{s_['pf']:.2f}"
+                    summary.append(f"| rastgele-{kind} (seed {seed}) | tümü | {s_['n']} | %{s_['win']:.0f} | "
+                                   f"{s_['net']:+.1f} | {s_['exp']:+.3f} | {pf} |")
+        print(f"rastgele test {time.time() - t0:.0f}s", flush=True)
     with open(f"data/backtest_{MODE}_ozet.md", "w", encoding="utf-8") as f:
         f.write("\n".join(summary) + "\n")
     print("\n".join(summary))
