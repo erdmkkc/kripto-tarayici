@@ -7,22 +7,26 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "hourly (saatlik), h4 (4 saatlik) veya scalp"
+        description: "hourly temel, hourly_5m güncel teyitli tarama, h4 teknik test"
         required: true
         type: choice
         default: "hourly"
         options:
           - "hourly"
+          - "hourly_5m"
           - "h4"
-          - "scalp"
       coins:
-        description: "Kac coin test edilsin (hourly/h4 icin 60, scalp icin 15 onerilir)"
+        description: "5dk modunda 10 coin önerilir (indirme süresi); diğer modlarda 25+"
         required: true
-        default: "25"
+        default: "10"
       days:
-        description: "Kac gunluk veri (hourly 330, h4 700, scalp 24 onerilir)"
+        description: "Takvim günü; 56 gün ısınmaya ayrılır. 300 gün ≈ 244 ölçüm günü + 95 gün holdout"
         required: true
-        default: "150"
+        default: "300"
+      fee_pct:
+        description: "Gidiş-dönüş komisyon+kayma yüzdesi (Binance Spot varsayılan 0.20; kendi ücretini gir)"
+        required: true
+        default: "0.20"
 
 permissions:
   contents: write
@@ -34,7 +38,7 @@ concurrency:
 jobs:
   backtest:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -50,6 +54,7 @@ jobs:
           BT_MODE: ${{ inputs.mode }}
           BT_COINS: ${{ inputs.coins }}
           BT_DAYS: ${{ inputs.days }}
+          BT_FEE_ROUNDTRIP_PCT: ${{ inputs.fee_pct }}
       - name: Sonucu kaydet
         if: always()
         run: |
