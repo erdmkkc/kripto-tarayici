@@ -34,7 +34,8 @@ MAX_NEW_PER_RUN = 2
 DAILY_LOSS_LIMIT_R = -1000.0    # TEST SURECI: kapali (eski deger -3.0; en iyi ayar bulununca geri acilacak)
 
 TOP_N = 300                    # taranacak coin sayisi (once ucuz 1s kapisi, sonra derin analiz)
-MIN_VOL_USDT = 8_000_000       # borsalar toplami 24s hacim alt siniri; evreni olcumlu genisletir
+MIN_VOL_USDT = 8_000_000       # eyleme uygunluk için mutlak likidite tabanı
+MIN_RESEARCH_VOL_USDT = 3_000_000  # daha geniş araştırma/izleme evreni; düşük hacimde işlem uyarısı
 MAX_ATR_PCT_1H = 3.0           # asiri oynak filtresi
 MIN_SCORE = 6.0                # canli sinyal esigi (yeni motor olcegi: 0-10)
 SHADOW_MIN_SCORE = 4.5         # "golge" (sadece olcum) sinyal esigi
@@ -48,7 +49,7 @@ FEE_ROUNDTRIP_PCT = 0.12       # komisyon + kayma tahmini (giris+cikis), notiona
 EXCLUDE = {"USDC", "DAI", "TUSD", "FDUSD", "USDE", "USDG"}
 OPPORTUNITY_MAX_PER_RUN = 8
 OPPORTUNITY_ENTRY_BAND_ATR = 0.15
-OPPORTUNITY_CONFIRM_CANDIDATES = 24
+OPPORTUNITY_CONFIRM_CANDIDATES = 48
 # Sources that were returning 429/403 from GitHub-hosted runners have been
 # removed. Keep the two feeds that were reachable in the observed run.
 NEWS_FEEDS = [("Cointelegraph", "https://cointelegraph.com/rss"),
@@ -720,7 +721,7 @@ def daily_return_correlation(candles_a, candles_b):
 
 
 def opportunity_message(name, direction, plan, tech, market_price, market_ts, spread_pct, headlines, news_ok, event,
-                        calendar_ok, btc, score, timeframe, cfg, exchange_confirmation, funding, oi_change,
+                        calendar_ok, btc, score, timeframe, cfg, exchange_confirmation, funding, oi_change, volume_24h,
                         confirmation_5m, correlation_info):
     """Coin odaklı bilgi kartı. Emir açmaz ve kullanıcıya işlem talimatı vermez."""
     atr = tech.get("atr") or 0
@@ -743,15 +744,29 @@ def opportunity_message(name, direction, plan, tech, market_price, market_ts, sp
     live_price = market_price if market_price and market_price > 0 else None
     live_move_pct = (live_price / entry - 1) * 100 if live_price else None
     stale = live_price is not None and not entry_low <= live_price <= entry_high
+    direction_sign = 1 if direction == "LONG" else -1
+    tp1_price = plan.get("tp1", entry)
+    tp1_move_pct = direction_sign * (tp1_price - entry) / entry * 100
+    tp2_move_pct = direction_sign * (plan["target"] - entry) / entry * 100
+    stop_move_pct = direction_sign * (plan["stop"] - entry) / entry * 100
+    rvol = float(tech.get("vr") or 0.0)
+    rvol_change_pct = (rvol - 1.0) * 100
+    min_rvol = (1.2 if tech.get("setup") == "PB" else
+                cfg.get("range_bo_vol", 2.2) if tech.get("exception") else cfg.get("bo_vol", 1.5))
     lines = ["━━━━━━━━━━━━━━━━", f"🧭 COİN FIRSATI • {icon} {name}/USDT • {direction}",
              f"Kurulum: {entry_name} ({tech.get('setup', '?')}) • tarayıcı puanı {score_view:.1f}/10 ({quality}; kazanma olasılığı değildir)",
              f"Son kapanan {timeframe} mum: {tr_time(candle_close_ts, '%d.%m %H:%M')} TSİ • kapanış {fmt_price(entry)}",
              (f"OKX fiyatı {tr_time(market_ts, '%H:%M')} TSİ: {fmt_price(live_price)} ({live_move_pct:+.2f}% kapanıştan)"
               if live_price else "Tarama anı fiyatı alınamadı; planın güncelliği doğrulanamadı"),
              (f"OKX alış-satış farkı: %{spread_pct:.3f}" if spread_pct is not None else "OKX alış-satış farkı: veri yok"),
+             (f"24s toplam hacim: ${volume_24h / 1_000_000:.1f}M (araştırma tabanı ${MIN_RESEARCH_VOL_USDT / 1_000_000:.0f}M; işlem tabanı ${MIN_VOL_USDT / 1_000_000:.0f}M)"
+              if volume_24h is not None else "24s toplam hacim: veri yok"),
+             f"Coin'e göre son 1 saatlik hacim: {rvol:.2f}x kendi 24s ortalaması ({rvol_change_pct:+.0f}%); kurulum eşiği {min_rvol:.2f}x",
              f"Giriş izleme aralığı: {fmt_price(entry_low)} – {fmt_price(entry_high)} (son kapanış ± {OPPORTUNITY_ENTRY_BAND_ATR:.2f} ATR; dışına taşarsa planı güncelle)",
              f"Stop seviyesi: {fmt_price(plan['stop'])}",
-             f"TP1: {fmt_price(plan.get('tp1', entry))} (1R) • TP2: {fmt_price(plan['target'])} ({rr2:.2f}R)",
+             f"TP1: {fmt_price(tp1_price)} ({tp1_move_pct:+.2f}% kaldıraçsız; ~{tp1_move_pct - FEE_ROUNDTRIP_PCT:+.2f}% masraf sonrası*)",
+             f"TP2: {fmt_price(plan['target'])} ({tp2_move_pct:+.2f}% kaldıraçsız; {rr2:.2f}R; ~{tp2_move_pct - FEE_ROUNDTRIP_PCT:+.2f}% masraf sonrası*)",
+             f"Stop hareketi: {stop_move_pct:.2f}% kaldıraçsız",
              f"Kurulum seviyesi: {setup_name} {fmt_price(setup_level)}",
              f"Koşullu ekleme alanı: {fmt_price(add_low)} – {fmt_price(add_high)}; yalnızca TP1 sonrası, retest teyidiyle. Zararda pozisyona ekleme varsayılmaz.",
              f"Destekler: {_format_levels(tech.get('levels'), 'support')}",
@@ -792,6 +807,34 @@ def opportunity_message(name, direction, plan, tech, market_price, market_ts, sp
             link = item.get("link", "")
             lines.append(f"• {item['title']} — {item['src']}, {ago(item['ts'], int(time.time() * 1000))}; {tags}"
                          + (f"\n  {link}" if link.startswith("https://") else ""))
+    wait_reasons = []
+    if score_view < MIN_SCORE:
+        wait_reasons.append(f"puan {score_view:.1f}/10, eşik {MIN_SCORE:.1f}")
+    if volume_24h is None or volume_24h < MIN_VOL_USDT:
+        wait_reasons.append("24s mutlak hacim işlem tabanının altında")
+    if spread_pct is None or spread_pct > MAX_SPREAD_PCT:
+        wait_reasons.append("alış-satış farkı/verisi uygun değil")
+    if rvol < min_rvol:
+        wait_reasons.append("coin'e göre hacim teyidi zayıf")
+    if stale:
+        wait_reasons.append("fiyat giriş aralığının dışında")
+    if not confirmation_5m:
+        wait_reasons.append("5dk teyidi yok")
+    if not calendar_ok or len(news_ok) < len(NEWS_FEEDS):
+        wait_reasons.append("haber/takvim kontrolü eksik")
+    hard_risk = bool(event or dangerous)
+    if event:
+        wait_reasons.append("yüksek etkili takvim olayı var")
+    if dangerous:
+        wait_reasons.append("olumsuz güvenlik/regülasyon haberi var")
+    if hard_risk:
+        decision = "🔴 ŞİMDİLİK UYGUN DEĞİL"
+    elif wait_reasons:
+        decision = "🟡 BEKLE / İZLE"
+    else:
+        decision = "🟢 KOŞULLU DEĞERLENDİRİLEBİLİR"
+    lines += [f"", f"Kısa değerlendirme: {decision}" + (" — " + "; ".join(wait_reasons) if wait_reasons else " — ana filtreler geçti; garanti değildir."),
+              "*Masraf sonrası yüzde, kodun %0,12 gidiş-dönüş varsayımıyla yaklaşık hesaplanır; gerçek borsa ücreti/kayma değişebilir."]
     lines += ["", "Bu bir emir veya işlem talimatı değildir. Bot işlem açmaz; kararı ve işlemin yönetimini sen yaparsın."]
     return "\n".join(lines)
 
@@ -906,12 +949,13 @@ def run():
     # 2) evren
     def total_vol(n):
         return okx_t[n]["vol"] + sum(o[n]["vol"] for o in others.values() if n in o)
-    names = [n for n in okx_t if n not in EXCLUDE and total_vol(n) >= MIN_VOL_USDT]
+    raw_names = [n for n in okx_t if n not in EXCLUDE]
+    volume_names = [n for n in raw_names if total_vol(n) >= MIN_RESEARCH_VOL_USDT]
     cats = safe(fetch_okx_categories)
     if not isinstance(cats, dict) or not cats:
         raise RuntimeError("OKX enstrüman türü verisi alınamadı; kripto evreni doğrulanmadan tarama durduruldu")
-    names = [n for n in names if not is_non_crypto(n, cats)]      # yalnizca kripto: hisse/ETF/emtia perp'leri disarida
-    names = [n for n in names if okx_t[n]["spread"] is not None
+    crypto_names = [n for n in volume_names if not is_non_crypto(n, cats)]  # yalnizca kripto
+    names = [n for n in crypto_names if okx_t[n]["spread"] is not None
              and 0 <= okx_t[n]["spread"] <= MAX_SPREAD_PCT]
     names.sort(key=total_vol, reverse=True)
     universe = names[:TOP_N]
@@ -1013,6 +1057,7 @@ def run():
         pen, objections = agent_devil(tech, funding, oi_chg, len(listed), n_confirm, total_vol(n), nflag)
         total = tech["strength"] + d_score + r_score + nw_score - pen
         cands.append({"name": n, "inst": okx_t[n]["inst"], "tech": tech, "total": total, "pen": pen,
+                      "volume_24h": total_vol(n),
                       "mult": mult, "src": 1 + len(listed[1:]), "confirm": n_confirm,
                       "funding": funding, "oi_chg": oi_chg, "status": "",
                       "n_tech": tech["notes"], "n_der": d_notes, "n_reg": r_notes, "n_news": nw_notes,
@@ -1182,6 +1227,7 @@ def run():
                                           _relevant_macro_event(events, now_ms), events is not None,
                                           btc, c["total"], "1s", CFG_H,
                                           (c["confirm"], c["src"] - 1), c["funding"], c["oi_chg"],
+                                          c["volume_24h"],
                                           c["confirm_5m_data"],
                                           c.get("correlation_note", "Korelasyon teyidi henüz hesaplanmadı")))
         seen_opp[key] = now_ms
@@ -1190,7 +1236,9 @@ def run():
         repeat_note = (f"5dk teyidini geçen plan: {len(opportunity_plans)}; varsa yakın zamanda bildirilmiş olabilir."
                        if opportunity_plans else "5dk teyidi ve diğer filtreleri geçen yeni plan bulunmadı.")
         send_telegram(f"🔎 Tarama tamamlandı — bu turda bildirilecek yeni fırsat yok.\n"
-                      f"Taranan coin: {len(universe)} • incelenen aday: {len(cands)}\n{repeat_note}")
+                      f"OKX sembol: {len(raw_names)} • hacim tabanı geçen: {len(volume_names)}"
+                      f" • kripto: {len(crypto_names)} • spread filtresi geçen: {len(names)}"
+                      f" • ayrıntılı tarama: {len(universe)} • kurulum adayı: {len(cands)}\n{repeat_note}")
     state["opportunity_seen"] = {k: ts for k, ts in seen_opp.items() if now_ms - ts < 48 * 3600_000}
 
     save_state(state)
