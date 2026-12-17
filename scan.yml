@@ -1,0 +1,45 @@
+name: Coin Fırsat Taraması
+
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Kod ve metrik testleri
+        run: |
+          python -m compileall -q scan.py trade_metrics.py engine.py dashboard.py backtest.py tests
+          python -m unittest discover -s tests -v
+      - name: Coin fırsatlarını tara
+        run: python scan.py
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BALANCE_USDT: "1000"
+          LOSS_STREAK_PAUSE_ENABLED: "0" # kâğıt testinde seri-stop molası kapalı
+          DAILY_LOSS_LIMIT_ENABLED: "0" # kâğıt testinde günlük zarar limiti de kapalı
+      - name: Durumu kaydet
+        if: always()
+        run: |
+          git config user.name "scan-bot"
+          git config user.email "scan-bot@users.noreply.github.com"
+          git add data docs || true
+          if ! git diff --cached --quiet; then
+            git commit -m "state guncelle"
+            for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+          fi
