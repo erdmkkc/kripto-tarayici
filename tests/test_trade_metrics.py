@@ -9,7 +9,7 @@ class TradeMetricsTests(unittest.TestCase):
             {"status": "closed", "r_net": 2.0, "ts": 1_800_000_000_000,
              "closed_ts": 1_800_000_000_000, "dir": "LONG", "mode": "hourly"},
             {"status": "closed", "r_net": -1.0, "ts": 1_800_003_600_000,
-             "closed_ts": 1_800_003_600_000, "dir": "SHORT", "mode": "scalp"},
+             "closed_ts": 1_800_003_600_000, "dir": "SHORT", "mode": "hourly"},
             {"status": "open", "r_net": 10.0, "ts": 1_800_007_200_000,
              "dir": "LONG", "mode": "hourly"},
         ]
@@ -30,7 +30,7 @@ class TradeMetricsTests(unittest.TestCase):
         self.assertEqual(result["profit_factor"], "infinite")
 
     def test_segment_filters_by_dimension(self):
-        self.assertEqual(segment(self.trades, "mode", "scalp")["trades"], 1)
+        self.assertEqual(segment(self.trades, "dir", "SHORT")["losses"], 1)
         self.assertEqual(segment(self.trades, "dir", "LONG")["wins"], 1)
 
 
