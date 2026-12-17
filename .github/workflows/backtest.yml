@@ -1,0 +1,61 @@
+name: Backtest
+
+# Elle calistirilir: Actions > Backtest > Run workflow.
+# Canli botla AYNI strateji motorunu (engine.py) OKX gecmis verisinde calistirir,
+# sonucu data/backtest_<mod>.md ve .json olarak repoya yazar.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "hourly (saatlik) veya scalp"
+        required: true
+        type: choice
+        default: "hourly"
+        options:
+          - "hourly"
+          - "scalp"
+      coins:
+        description: "Kac coin test edilsin (hourly icin 25, scalp icin 15 onerilir)"
+        required: true
+        default: "25"
+      days:
+        description: "Kac gunluk veri (hourly icin 150, scalp icin 24 onerilir)"
+        required: true
+        default: "150"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: backtest
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Testler
+        run: |
+          python -m compileall -q scan.py trade_metrics.py engine.py dashboard.py backtest.py tests
+          python -m unittest discover -s tests
+      - name: Backtest
+        run: python backtest.py
+        env:
+          BT_MODE: ${{ inputs.mode }}
+          BT_COINS: ${{ inputs.coins }}
+          BT_DAYS: ${{ inputs.days }}
+      - name: Sonucu kaydet
+        if: always()
+        run: |
+          git config user.name "scan-bot"
+          git config user.email "scan-bot@users.noreply.github.com"
+          git add data || true
+          if ! git diff --cached --quiet; then
+            git commit -m "backtest sonucu"
+            for i in 1 2 3; do git pull --rebase && git push && break; sleep 5; done
+          fi
