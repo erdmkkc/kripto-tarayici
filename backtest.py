@@ -31,6 +31,12 @@ else:
     BAR, BASE, TF_T, TF_H = "5m", 300_000, HOUR, 4 * HOUR
     CFG, FEE, HOLD, COOL, MIN_WARM = dict(scan.CFG_SCALP), scan.SCALP_FEE_PCT, 18, 6, 230 * 12
 CFG["min_strength"] = min(CFG["min_strength"], 3.5)      # hepsini kaydet, sonra süz
+# Ayni veri uzerinde birden fazla ayar karsilastirilir (indirme en pahali kisim)
+VARIANTS = ({"temel": {},
+             "pb_siki": {"enable_bo": False, "min_rr2": 2.2, "max_stop_atr": 1.5},
+             "pb_cok_siki": {"enable_bo": False, "min_rr2": 2.5, "max_stop_atr": 1.2}}
+            if MODE == "hourly" else {"temel": {}})
+SEEN_DAYS = 95      # ilk backtest'te (ayarlari belirlerken) gorulen son gun sayisi: bundan eskisi "yeni donem"
 
 
 def history(inst, bars):
@@ -69,7 +75,7 @@ class Frames:
         return jt, jh
 
 
-def run_coin(name, series, btc_frames, start_ts):
+def run_coin(name, series, btc_frames, start_ts, cfg):
     fr = Frames(series)
     trades = []
     btc_cache = {}
@@ -95,7 +101,7 @@ def run_coin(name, series, btc_frames, start_ts):
                 btc_cache[bj] = {"t": engine.trend_state(bct)["dir"],
                                  "h": engine.trend_state(bch)["dir"] if len(bch) >= 55 else "range"}
             bctx = btc_cache[bj]
-        setup, why = engine.find_setup(name, ce, ct, ch, bctx, CFG)
+        setup, why = engine.find_setup(name, ce, ct, ch, bctx, cfg)
         if not setup:
             i += 1
             continue
@@ -115,7 +121,7 @@ def run_coin(name, series, btc_frames, start_ts):
             "exception": bool(setup["exception"]), "vr": round(setup["vr"], 2),
             "rsi": round(setup["rsi"] or 0, 1), "btc_t": (bctx or {}).get("t", "-"),
             "reason": tr["reason"], "tp1_hit": bool(tr.get("tp1_hit")), "bars": held,
-            "r_gross": tr["r_gross"], "r_net": tr["r_net"]})
+            "r_gross": tr["r_gross"], "r_net": tr["r_net"], "fee_r": tr["fee_r"]})
         busy_until = i + held + COOL
         i += 1
     return trades
@@ -199,9 +205,9 @@ def walk_forward(trades):
     return out
 
 
-def report(trades, coins, days):
+def report(trades, coins, days, vname="temel", cut=None):
     H = "| Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |\n|---|---|---|---|---|---|---|"
-    out = [f"# Backtest ({MODE}) — {len(coins)} coin, ~{days} gün, komisyon+kayma sonrası net R",
+    out = [f"# Backtest ({MODE}, ayar: {vname}) — {len(coins)} coin, ~{days} gün, komisyon+kayma sonrası net R",
            "", f"Üretim: {time.strftime('%Y-%m-%d %H:%M', time.gmtime())} UTC. Kurulum: aynı `engine.py`.",
            "Not: türev/haber ajanları yok; yalnızca teknik motor. Geçmiş sonuç geleceği garanti etmez; "
            "evren bugünün en hacimli coinleri (hayatta kalma yanlılığı var).", "", "## Genel", H, row("Hepsi", trades), ""]
@@ -236,6 +242,17 @@ def report(trades, coins, days):
     out += ["", "## En kötü 5 / en iyi 5 coin (net R)", H]
     for name, L in ranked[:5] + ranked[-5:]:
         out.append(row(name, L))
+    if trades:
+        fee = sum(t["fee_r"] for t in trades) / len(trades)
+        gross = sum(t["r_gross"] for t in trades) / len(trades)
+        out += ["", "## Komisyon etkisi", f"Ortalama brüt beklenti {gross:+.3f}R, ortalama komisyon+kayma payı {fee:.3f}R → net {gross - fee:+.3f}R."]
+    if cut:
+        out += ["", f"## Yeni dönem (ayarları belirlerken görmediğimiz, son {SEEN_DAYS} günden ESKİ) ve eski dönem", H]
+        out += [row("Yeni dönem — hepsi", [t for t in trades if t["ts"] < cut]),
+                row("Eski dönem — hepsi", [t for t in trades if t["ts"] >= cut])]
+        pbf = lambda t: t["setup"] == "PB" and t["strength"] >= 5.5 and t["adx"] >= 25 and t["rr2"] >= 2.2
+        out += [row("Yeni dönem — PB, güç≥5.5, ADX≥25, R:R≥2.2", [t for t in trades if t["ts"] < cut and pbf(t)]),
+                row("Eski dönem — PB, güç≥5.5, ADX≥25, R:R≥2.2", [t for t in trades if t["ts"] >= cut and pbf(t)])]
     out += walk_forward(trades)
     s = stat(trades)
     out += ["", "## Yorum"]
@@ -273,24 +290,44 @@ def main():
     print(f"indirme {time.time() - t0:.0f}s", flush=True)
     btc = data.get("BTC") or []
     btc_frames = Frames(btc) if len(btc) > 500 else None
-    trades = []
-    for n, series in data.items():
-        if len(series) < MIN_WARM + 200:
-            print(f"{n}: yetersiz veri ({len(series)})")
-            continue
-        start_ts = series[0]["ts"] + MIN_WARM * BASE
-        tr = run_coin(n, series, btc_frames, start_ts)
-        print(f"{n}: {len(tr)} işlem", flush=True)
-        trades += tr
-    days = (max((c["ts"] for s in data.values() for c in s[-1:]), default=0) -
-            min((s[0]["ts"] for s in data.values() if s), default=0)) / 86400_000 - MIN_WARM * BASE / 86400_000
+    latest = max((s[-1]["ts"] for s in data.values() if s), default=0)
+    first = min((s[0]["ts"] for s in data.values() if s), default=0)
+    days = (latest - first) / 86400_000 - MIN_WARM * BASE / 86400_000
+    cut = latest - SEEN_DAYS * 86400_000 if MODE == "hourly" else None
     os.makedirs("data", exist_ok=True)
-    with open(f"data/backtest_{MODE}.json", "w", encoding="utf-8") as f:
-        json.dump({"mode": MODE, "coins": names, "trades": trades}, f, ensure_ascii=False)
-    md = report(trades, names, int(days))
-    with open(f"data/backtest_{MODE}.md", "w", encoding="utf-8") as f:
-        f.write(md)
-    print(md)
+    summary = [f"# Backtest özeti ({MODE}) — {len(names)} coin, ~{int(days)} gün",
+               "", "Net R = komisyon+kayma sonrası. 'Yeni dönem' = ayarları seçerken görmediğimiz, daha eski veri.", "",
+               "| Ayar | Dönem | İşlem | Kazanma | Net R | Beklenti | PF |", "|---|---|---|---|---|---|---|"]
+    for vname, over in VARIANTS.items():
+        cfg = dict(CFG)
+        cfg.update(over)
+        trades = []
+        for n, series in data.items():
+            if len(series) < MIN_WARM + 200:
+                print(f"{n}: yetersiz veri ({len(series)})")
+                continue
+            trades += run_coin(n, series, btc_frames, series[0]["ts"] + MIN_WARM * BASE, cfg)
+        print(f"[{vname}] toplam {len(trades)} işlem, {time.time() - t0:.0f}s", flush=True)
+        with open(f"data/backtest_{MODE}_{vname}.json", "w", encoding="utf-8") as f:
+            json.dump({"mode": MODE, "variant": vname, "overrides": over, "coins": names, "trades": trades}, f,
+                      ensure_ascii=False)
+        with open(f"data/backtest_{MODE}_{vname}.md", "w", encoding="utf-8") as f:
+            f.write(report(trades, names, int(days), vname, cut))
+        periods = [("tümü", trades)]
+        if cut:
+            periods += [("yeni dönem", [t for t in trades if t["ts"] < cut]),
+                        ("eski dönem", [t for t in trades if t["ts"] >= cut])]
+        for plab, L in periods:
+            s_ = stat(L)
+            if s_:
+                pf = "-" if s_["pf"] is None else f"{s_['pf']:.2f}"
+                summary.append(f"| {vname} | {plab} | {s_['n']} | %{s_['win']:.0f} | {s_['net']:+.1f} | "
+                               f"{s_['exp']:+.3f} | {pf} |")
+            else:
+                summary.append(f"| {vname} | {plab} | 0 | - | - | - | - |")
+    with open(f"data/backtest_{MODE}_ozet.md", "w", encoding="utf-8") as f:
+        f.write("\n".join(summary) + "\n")
+    print("\n".join(summary))
     print(f"bitti {time.time() - t0:.0f}s")
 
 

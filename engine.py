@@ -162,6 +162,8 @@ DEFAULT_CFG = {
     "bo_vol": 1.5,           # kırılım için min hacim oranı
     "range_bo_vol": 2.2,     # yatay piyasada aralık kırılımı için
     "min_bars": 120,
+    "enable_pb": True,       # geri çekilme kurulumu
+    "enable_bo": True,       # kırılım kurulumu
 }
 
 
@@ -238,7 +240,7 @@ def find_setup(name, ce, ct, ch, btc, cfg=None):
             prev_c = ce[-2]
             engulf = last["c"] < prev_c["o"] and last["o"] >= prev_c["c"] and prev_c["c"] > prev_c["o"]
         rej = body_ok or engulf
-        if exception is None and rej and rng >= 0.5 * a and r14 is not None and (40 <= r14 <= 70 if s == 1 else 30 <= r14 <= 60):
+        if c.get("enable_pb", True) and exception is None and rej and rng >= 0.5 * a and r14 is not None and (40 <= r14 <= 70 if s == 1 else 30 <= r14 <= 60):
             pick = None
             for zp, zs, zn in zones:
                 # seviye girişin gerisinde (LONG: altında, SHORT: üstünde) ve probe ona dokunmuş
@@ -259,7 +261,7 @@ def find_setup(name, ce, ct, ch, btc, cfg=None):
         # ---- B) trend yönünde kırılım (BO): hacimli, güçlü kapanış, önünde yer var
         hi, lo = max(x["h"] for x in prev), min(x["l"] for x in prev)
         need_vol = c["range_bo_vol"] if exception else c["bo_vol"]
-        if rng > 0 and vr >= need_vol and rng <= 2.6 * a:
+        if c.get("enable_bo", True) and rng > 0 and vr >= need_vol and rng <= 2.6 * a:
             pos = (last["c"] - last["l"]) / rng
             if (s == 1 and last["c"] > hi and pos >= 0.7) or (s == -1 and last["c"] < lo and pos <= 0.3):
                 adx_ok = (ts_.get("adx") or 0) >= 18 or exception is not None
