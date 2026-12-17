@@ -1,127 +1,120 @@
-# Backtest (hourly, ayar: temel) — 25 coin, ~95 gün, komisyon+kayma sonrası net R
+# Backtest (hourly, ayar: temel) — 10 coin, ~245 gün, komisyon+kayma sonrası net R
 
-Üretim: 2026-12-17 17:10 UTC. Kurulum: aynı `engine.py`.
-Not: türev/haber ajanları yok; yalnızca teknik motor. Geçmiş sonuç geleceği garanti etmez; evren bugünün en hacimli coinleri (hayatta kalma yanlılığı var).
+Üretim: 2026-12-17 18:04 UTC. Kurulum: aynı `engine.py`.
+Veri: OKX geçmiş mumları. Türev/haber, geçmiş emir defteri/spread ve point-in-time coin evreni yok; coin listesi bugünkü hacim sıralamasından seçildi (hayatta kalma yanlılığı). Geçmiş sonuç geleceği garanti etmez.
+
+Masraf varsayımı: gidiş-dönüş %0.200.
 
 ## Genel
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| Hepsi | 614 | %52 | %19 | -17.0 | -0.028 | 0.95 |
+| Hepsi | 572 | %48 | %18 | -112.2 | -0.196 | 0.67 |
 
 ## Yön
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| LONG | 156 | %53 | %19 | -4.5 | -0.029 | 0.94 |
-| SHORT | 458 | %52 | %19 | -12.5 | -0.027 | 0.95 |
+| LONG | 200 | %46 | %18 | -40.3 | -0.201 | 0.67 |
+| SHORT | 372 | %49 | %17 | -71.9 | -0.193 | 0.67 |
 
 ## Kurulum tipi
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| Geri çekilme (PB) | 506 | %55 | %19 | +4.0 | +0.008 | 1.02 |
-| Kırılım (BO) | 108 | %41 | %15 | -21.0 | -0.195 | 0.68 |
-| Yatay piyasada aralık kırılımı (istisna) | 1 | %0 | %0 | -1.2 | -1.157 | 0.00 |
+| Geri çekilme (PB) | 459 | %51 | %19 | -76.1 | -0.166 | 0.71 |
+| Kırılım (BO) | 113 | %37 | %14 | -36.1 | -0.319 | 0.53 |
+| Yatay piyasada aralık kırılımı (istisna) | 2 | %50 | %50 | +0.2 | +0.096 | 1.18 |
 
 ## Puan eşiği (güç ≥ X)
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| güç ≥ 3.5 | 614 | %52 | %19 | -17.0 | -0.028 | 0.95 |
-| güç ≥ 4.5 | 481 | %53 | %18 | -4.4 | -0.009 | 0.98 |
-| güç ≥ 5.0 | 359 | %54 | %18 | +4.3 | +0.012 | 1.02 |
-| güç ≥ 5.5 | 242 | %52 | %19 | +1.0 | +0.004 | 1.01 |
-| güç ≥ 6.0 | 131 | %46 | %15 | -12.5 | -0.096 | 0.83 |
-| güç ≥ 6.5 | 55 | %51 | %18 | +1.3 | +0.023 | 1.04 |
-| güç ≥ 7.0 | 38 | %53 | %21 | +3.5 | +0.091 | 1.19 |
+| güç ≥ 3.5 | 572 | %48 | %18 | -112.2 | -0.196 | 0.67 |
+| güç ≥ 4.5 | 445 | %47 | %17 | -90.4 | -0.203 | 0.66 |
+| güç ≥ 5.0 | 313 | %50 | %17 | -50.7 | -0.162 | 0.71 |
+| güç ≥ 5.5 | 207 | %51 | %17 | -26.2 | -0.127 | 0.77 |
+| güç ≥ 6.0 | 114 | %50 | %16 | -10.1 | -0.089 | 0.84 |
+| güç ≥ 6.5 | 48 | %44 | %8 | -13.8 | -0.287 | 0.54 |
+| güç ≥ 7.0 | 29 | %41 | %10 | -8.7 | -0.301 | 0.52 |
 
 ## R:R (TP2) aralığı
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| 1.8-2.2R | 130 | %50 | %25 | -11.7 | -0.090 | 0.83 |
-| 2.2-2.8R | 120 | %52 | %24 | -3.2 | -0.026 | 0.95 |
-| 2.8-3.6R | 364 | %53 | %15 | -2.1 | -0.006 | 0.99 |
+| 1.8-2.2R | 151 | %49 | %26 | -32.1 | -0.212 | 0.65 |
+| 2.2-2.8R | 103 | %43 | %17 | -32.4 | -0.314 | 0.52 |
+| 2.8-3.6R | 318 | %49 | %14 | -47.8 | -0.150 | 0.73 |
 
 ## 4s ADX
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| ADX 0-18 | 36 | %58 | %22 | +3.4 | +0.095 | 1.21 |
-| ADX 18-25 | 129 | %51 | %19 | -6.8 | -0.052 | 0.90 |
-| ADX 25-35 | 164 | %56 | %21 | +9.9 | +0.060 | 1.13 |
-| ADX 35-200 | 285 | %50 | %16 | -23.5 | -0.083 | 0.85 |
+| ADX 0-18 | 25 | %56 | %20 | -2.1 | -0.082 | 0.84 |
+| ADX 18-25 | 109 | %42 | %14 | -36.2 | -0.333 | 0.48 |
+| ADX 25-35 | 160 | %51 | %22 | -21.2 | -0.132 | 0.77 |
+| ADX 35-200 | 278 | %48 | %16 | -52.7 | -0.190 | 0.67 |
 
 ## Günlük/üst trend uyumu
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| Aynı yönde | 534 | %52 | %19 | -6.4 | -0.012 | 0.98 |
-| Yatay | 80 | %51 | %14 | -10.6 | -0.132 | 0.75 |
+| Aynı yönde | 488 | %47 | %17 | -101.1 | -0.207 | 0.65 |
+| Yatay | 84 | %54 | %20 | -11.1 | -0.132 | 0.76 |
 
 
 ## BTC 4s rejimi
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| BTC up | 123 | %53 | %20 | -0.1 | -0.001 | 1.00 |
-| BTC down | 421 | %52 | %19 | -5.5 | -0.013 | 0.97 |
-| BTC range | 39 | %49 | %13 | -5.9 | -0.151 | 0.72 |
-| BTC - | 31 | %52 | %10 | -5.5 | -0.178 | 0.65 |
+| BTC up | 149 | %52 | %22 | -5.5 | -0.037 | 0.93 |
+| BTC down | 307 | %48 | %17 | -64.0 | -0.208 | 0.65 |
+| BTC range | 47 | %45 | %21 | -9.2 | -0.197 | 0.69 |
+| BTC - | 69 | %41 | %10 | -33.4 | -0.485 | 0.34 |
 ## Stop mesafesi (ATR)
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| 0-1.0 ATR | 173 | %61 | %21 | +16.8 | +0.097 | 1.23 |
-| 1.0-1.5 ATR | 291 | %49 | %18 | -21.8 | -0.075 | 0.86 |
-| 1.5-2.0 ATR | 119 | %48 | %16 | -10.5 | -0.088 | 0.84 |
-| 2.0-9 ATR | 31 | %48 | %16 | -1.6 | -0.050 | 0.91 |
+| 0-1.0 ATR | 184 | %53 | %17 | -40.2 | -0.218 | 0.62 |
+| 1.0-1.5 ATR | 250 | %46 | %20 | -40.8 | -0.163 | 0.73 |
+| 1.5-2.0 ATR | 112 | %46 | %14 | -21.4 | -0.191 | 0.68 |
+| 2.0-9 ATR | 26 | %35 | %12 | -9.8 | -0.379 | 0.46 |
 
 ## Çıkış nedeni
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| başa baş (TP1 sonrası) | 185 | %99 | %0 | +76.2 | +0.412 | 292.66 |
-| hedef | 114 | %100 | %100 | +197.4 | +1.731 | - |
-| stop | 289 | %0 | %0 | -309.5 | -1.071 | 0.00 |
-| süre doldu | 26 | %88 | %0 | +18.9 | +0.727 | 15.76 |
+| başa baş (TP1 sonrası) | 164 | %95 | %0 | +48.1 | +0.294 | 13.98 |
+| hedef | 101 | %100 | %100 | +160.0 | +1.584 | - |
+| stop | 284 | %0 | %0 | -332.9 | -1.172 | 0.00 |
+| süre doldu | 23 | %74 | %0 | +12.5 | +0.545 | 7.33 |
 
 ## En kötü 5 / en iyi 5 coin (net R)
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| STRK | 27 | %37 | %4 | -11.0 | -0.406 | 0.39 |
-| HYPE | 26 | %38 | %8 | -10.2 | -0.393 | 0.41 |
-| DOGE | 35 | %40 | %17 | -10.1 | -0.288 | 0.56 |
-| WLD | 37 | %41 | %16 | -8.1 | -0.218 | 0.64 |
-| BTC | 31 | %52 | %10 | -5.5 | -0.178 | 0.65 |
-| EDEN | 17 | %59 | %24 | +2.4 | +0.144 | 1.33 |
-| PEPE | 10 | %50 | %50 | +3.4 | +0.345 | 1.66 |
-| TRUMP | 22 | %64 | %18 | +4.2 | +0.190 | 1.49 |
-| NEAR | 24 | %67 | %21 | +5.8 | +0.240 | 1.68 |
-| LTC | 31 | %68 | %29 | +10.1 | +0.326 | 1.98 |
+| BTC | 69 | %41 | %10 | -33.4 | -0.485 | 0.34 |
+| DOGE | 60 | %40 | %18 | -19.8 | -0.329 | 0.53 |
+| HYPE | 51 | %41 | %12 | -19.2 | -0.376 | 0.44 |
+| STRK | 52 | %42 | %8 | -18.1 | -0.348 | 0.45 |
+| PEPE | 41 | %41 | %24 | -8.2 | -0.199 | 0.69 |
+| XRP | 71 | %51 | %21 | -6.5 | -0.091 | 0.83 |
+| WLD | 53 | %51 | %17 | -4.8 | -0.090 | 0.83 |
+| SOL | 72 | %57 | %22 | -2.5 | -0.035 | 0.93 |
+| ETH | 61 | %57 | %26 | -0.0 | -0.001 | 1.00 |
+| ZEC | 42 | %55 | %17 | +0.2 | +0.005 | 1.01 |
 
 ## Komisyon etkisi
-Ortalama brüt beklenti +0.051R, ortalama komisyon+kayma payı 0.078R → net -0.028R.
+Ortalama brüt beklenti -0.015R, ortalama komisyon+kayma payı 0.182R → net -0.196R.
 
-## Yeni dönem (ayarları belirlerken görmediğimiz, son 95 günden ESKİ) ve eski dönem
+## Holdout: son 95 aktif gün (ayar seçimi dışında)
 | Segment | İşlem | Kazanma | Tam hedef | Net R | Beklenti (R/işlem) | PF |
 |---|---|---|---|---|---|---|
-| Yeni dönem — hepsi | 2 | %100 | %0 | +0.9 | +0.431 | - |
-| Eski dönem — hepsi | 612 | %52 | %19 | -17.9 | -0.029 | 0.94 |
-| Yeni dönem — PB, güç≥5.5, ADX≥25, R:R≥2.2 | 0 | - | - | - | - | - |
-| Eski dönem — PB, güç≥5.5, ADX≥25, R:R≥2.2 | 97 | %62 | %20 | +18.6 | +0.192 | 1.48 |
+| Eğitim dönemi — holdout öncesi | 289 | %48 | %19 | -57.5 | -0.199 | 0.67 |
+| Holdout — son aktif dönem | 283 | %47 | %17 | -54.7 | -0.193 | 0.67 |
+| Eğitim — PB, güç≥5.5, ADX≥25, R:R≥2.2 | 35 | %51 | %9 | -10.2 | -0.290 | 0.54 |
+| Holdout — PB, güç≥5.5, ADX≥25, R:R≥2.2 | 43 | %70 | %16 | +7.6 | +0.177 | 1.50 |
 
-## Zaman bölünmesi (walk-forward): eğitim, embargo, test
-Eğitim: 364 işlem, test: 195 işlem, sınır çevresindeki embargo dönemi çıkarıldı (55 işlem).
+## Walk-forward: geliştirme dönemi ve bağımsız son holdout
+Filtre seçimi yalnızca holdout öncesi geliştirme döneminde yapılır. Eğitim: 195, iç test: 88 işlem; sınır çevresindeki embargo dönemi çıkarıldı (6 işlem). Son bağımsız holdout: 283 işlem.
 | Tüm işlemler | İşlem | Kazanma | Beklenti | PF |
 |---|---|---|---|---|
-| Eğitim | 364 | %54 | -0.024 | 0.95 |
-| Test | 195 | %45 | -0.172 | 0.7 |
+| Eğitim | 195 | %44 | -0.278 | 0.56 |
+| Test | 88 | %59 | +0.004 | 1.01 |
 
-En iyi eğitim filtreleri ve TEST sonuçları:
-| Filtre | Eğitim işlem | Eğitim kazanma | Eğitim beklenti | TEST işlem | TEST kazanma | TEST beklenti | TEST PF |
-|---|---|---|---|---|---|---|---|
-| PB, güç≥4.5, ADX≥18, R:R≥2.2, günlük uyumlu | 130 | %62 | +0.189 | 87 | %53 | -0.071 | 0.86 |
-| PB, güç≥4.5, ADX≥25, R:R≥2.2, günlük uyumlu | 102 | %60 | +0.185 | 71 | %48 | -0.202 | 0.64 |
-| PB, güç≥4.5, ADX≥0, R:R≥2.2, günlük uyumlu | 138 | %62 | +0.182 | 92 | %53 | -0.076 | 0.85 |
-| PB, güç≥4.5, ADX≥25, R:R≥2.2 | 120 | %60 | +0.144 | 72 | %49 | -0.171 | 0.69 |
-| PB, güç≥4.5, ADX≥0, R:R≥2.2 | 167 | %60 | +0.126 | 93 | %54 | -0.053 | 0.89 |
-| PB, güç≥4.5, ADX≥18, R:R≥2.2 | 157 | %61 | +0.124 | 88 | %53 | -0.047 | 0.91 |
-| PB+BO, güç≥4.5, ADX≥25, R:R≥2.2, günlük uyumlu | 135 | %56 | +0.119 | 95 | %42 | -0.287 | 0.53 |
-| PB+BO, güç≥4.5, ADX≥18, R:R≥2.2, günlük uyumlu | 175 | %58 | +0.115 | 123 | %46 | -0.188 | 0.67 |
-| PB, güç≥4.5, ADX≥25, R:R≥1.8, günlük uyumlu | 138 | %59 | +0.113 | 85 | %51 | -0.110 | 0.79 |
-| PB+BO, güç≥4.5, ADX≥0, R:R≥2.2, günlük uyumlu | 183 | %58 | +0.112 | 128 | %46 | -0.187 | 0.67 |
+Eğitimde seçilen filtreler; iç test ve son holdout sonuçları:
+| Filtre | Eğitim n | Eğitim R/işlem | İç test n | İç test R/işlem | İç test PF | Son holdout n | Holdout R/işlem | Holdout PF |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+Eğitim döneminde pozitif beklentili filtre bulunamadı.
 
 ## Yorum
-614 işlemde sıfıra yakın beklenti: işlem başına -0.028R, PF 0.95, maks. düşüş 47.6R. Segment tablolarında beklentisi pozitif ve örnek sayısı yeterli olan filtreleri canlıya alın.
+572 işlemde negatif beklenti: işlem başına -0.196R, PF 0.67, maks. düşüş 112.2R. Bir filtreyi seçmek için holdout beklentisi ve PF de pozitif olmalı; tek başına bu rapor gerçek işlem onayı değildir. Önce gölge/kâğıt izleme gerekir.
