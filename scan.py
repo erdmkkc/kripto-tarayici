@@ -22,6 +22,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import engine
 import dashboard
+import firsat_card
+import smc
 from engine import resample, trend_state, find_setup
 
 # ================================ AYARLAR ====================================
@@ -48,8 +50,12 @@ FEE_ROUNDTRIP_PCT = 0.12       # komisyon + kayma tahmini (giris+cikis), notiona
 
 EXCLUDE = {"USDC", "DAI", "TUSD", "FDUSD", "USDE", "USDG"}
 OPPORTUNITY_MAX_PER_RUN = 8
-OPPORTUNITY_ENTRY_BAND_ATR = 0.15
 OPPORTUNITY_CONFIRM_CANDIDATES = 48
+# ---- fırsat kartı bildirim politikası (toplu saatlik bülten YOK)
+CARD_MIN_SCORE = float(os.environ.get("CARD_MIN_SCORE", "5.5"))   # bu puanın altı kart olmaz
+CARD_MAX_PER_RUN = 3           # bir taramada en fazla kaç kart
+CARD_COOLDOWN_H = 8            # aynı coin+yön için tekrar kart bekleme süresi
+HEARTBEAT_HOUR_TR = 9          # günde bir kısa özet (bot çalışıyor mu, kaç kart, sonuçlar)
 # Sources that were returning 429/403 from GitHub-hosted runners have been
 # removed. Keep the two feeds that were reachable in the observed run.
 NEWS_FEEDS = [("Cointelegraph", "https://cointelegraph.com/rss"),
@@ -570,6 +576,9 @@ def load_state(path=None):
     s.setdefault("runlog", [])
     s.setdefault("watch", {})
     s.setdefault("watch_exits", [])
+    s.setdefault("cards", [])
+    s.setdefault("card_drops", [])
+    s.setdefault("summary_date", "")
     return s
 
 
@@ -579,6 +588,9 @@ def save_state(s, path=None, csv_name="islemler.csv"):
     active = [x for x in s["signals"] if x.get("status") == "open"]
     closed = [x for x in s["signals"] if x.get("status") != "open"][-600:]
     s["signals"] = closed + active
+    cards_open = [x for x in s.get("cards", []) if x.get("status") == "open"]
+    cards_closed = [x for x in s.get("cards", []) if x.get("status") != "open"][-300:]
+    s["cards"] = cards_closed + cards_open
     tmp_path = path + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(s, f, ensure_ascii=False, indent=1)
@@ -627,63 +639,6 @@ def send_telegram(text):
             r.read()
 
 
-def _trend_alignment(direction, trend):
-    if trend not in ("up", "down"):
-        return "yatay / net değil"
-    wanted = "up" if direction == "LONG" else "down"
-    return "destekliyor" if trend == wanted else "ters yönde"
-
-
-def _indicator_lines(direction, tech, btc, timeframe, cfg):
-    sign = 1 if direction == "LONG" else -1
-    lines = []
-    t_dir, h_dir = tech.get("t_dir"), tech.get("h_dir")
-    trend_label, higher_label = ("1s", "4s") if timeframe == "5dk" else ("4s", "günlük")
-    lines.append(f"{trend_label} trend: {_trend_alignment(direction, t_dir)} ({TREND_TR.get(t_dir, 'veri yok')})")
-    lines.append(f"{higher_label} trend: {_trend_alignment(direction, h_dir)} ({TREND_TR.get(h_dir, 'veri yok')})")
-    adx = tech.get("adx")
-    lines.append(f"ADX: {adx:.1f} — {'trend güçlü' if adx is not None and adx >= 25 else 'trend zayıf/yatay' if adx is None or adx < 18 else 'orta güçte'}")
-    r = tech.get("rsi")
-    if r is None:
-        r_state = "veri yok"
-    elif direction == "LONG":
-        r_state = "destekliyor" if 50 <= r <= 70 else "aşırı yükselmiş" if r >= 75 else "ters / zayıf" if r < 45 else "nötr"
-    else:
-        r_state = "destekliyor" if 30 <= r <= 50 else "aşırı düşmüş" if r <= 25 else "ters / zayıf" if r > 55 else "nötr"
-    lines.append(f"RSI({timeframe}): {r:.1f} — {r_state}" if r is not None else f"RSI({timeframe}): veri yok")
-    mh, mp = tech.get("macd_hist"), tech.get("macd_prev")
-    if mh is None:
-        macd_state = "veri yok"
-    else:
-        macd_state = "destekliyor" if mh * sign > 0 or (mp is not None and (mh - mp) * sign > 0) else "ters yönde"
-    lines.append(f"MACD histogramı: {macd_state}")
-    vr = tech.get("vr")
-    vol_need = cfg["range_bo_vol"] if tech.get("exception") else cfg["bo_vol"]
-    lines.append(f"Hacim: {vr:.2f}x — {'güçlü' if vr >= max(1.5, vol_need) else 'zayıf'}" if vr is not None else "Hacim: veri yok")
-    if btc:
-        lines.append(f"BTC 4s rejimi: {_trend_alignment(direction, btc.get('t'))}")
-    else:
-        lines.append("BTC 4s rejimi: veri alınamadı")
-    return lines
-
-
-def _format_levels(levels, kind):
-    labels = {"E": "giriş TF", "T": "trend TF", "G": "üst TF"}
-    found = (levels or {}).get(kind, [])
-    if not found:
-        return "doğrulanmış seviye bulunamadı"
-    return " • ".join(f"{fmt_price(z['price'])} ({labels.get(z.get('tf'), z.get('tf', '?'))}, güç {z.get('strength', 0):.1f})"
-                      for z in found[:2])
-
-
-def _relevant_macro_event(events, now_ms):
-    """Yakın geçmişteki veya gelecek 24 saatteki ilk yüksek etkili takvim olayını döndür."""
-    if not events:
-        return None
-    relevant = [e for e in events if -6 * 3600_000 <= e["ts"] - now_ms <= 24 * 3600_000]
-    return min(relevant, key=lambda e: abs(e["ts"] - now_ms)) if relevant else None
-
-
 def confirm_candidate_5m(name, hourly_tech, candles_5m, candles_1h, btc):
     """Teyit et; saatlik fırsat yönünü 5dk motoru aynı yönde de bulmalı."""
     if not candles_5m or isinstance(candles_5m, Exception) or len(candles_5m) < 120:
@@ -720,123 +675,68 @@ def daily_return_correlation(candles_a, candles_b):
     return max(-1.0, min(1.0, covariance / (da * db) ** 0.5))
 
 
-def opportunity_message(name, direction, plan, tech, market_price, market_ts, spread_pct, headlines, news_ok, event,
-                        calendar_ok, btc, score, timeframe, cfg, exchange_confirmation, funding, oi_change, volume_24h,
-                        confirmation_5m, correlation_info):
-    """Coin odaklı bilgi kartı. Emir açmaz ve kullanıcıya işlem talimatı vermez."""
-    atr = tech.get("atr") or 0
-    entry = plan["entry"]
-    band = atr * OPPORTUNITY_ENTRY_BAND_ATR
-    entry_low, entry_high = entry - band, entry + band
-    rr2 = plan.get("rr2", TARGET_R)
-    entry_name = "geri çekilme" if tech.get("setup") == "PB" else "kırılım"
-    setup_level = tech.get("setup_zone")
-    setup_name = tech.get("setup_zone_name", entry_name)
-    if setup_level is None:
-        setup_level = entry
-    add_band = atr * OPPORTUNITY_ENTRY_BAND_ATR
-    add_low, add_high = setup_level - add_band, setup_level + add_band
-    score_view = max(0.0, min(10.0, float(score)))
-    quality = "kalite eşiğinin üzerinde" if score_view >= MIN_SCORE else "izleme adayı; kalite eşiğinin altında"
-    icon = "🟢" if direction == "LONG" else "🔴"
-    bar_ms = 300_000 if timeframe == "5dk" else 3600_000
-    candle_close_ts = tech["ts"] + bar_ms
-    live_price = market_price if market_price and market_price > 0 else None
-    live_move_pct = (live_price / entry - 1) * 100 if live_price else None
-    stale = live_price is not None and not entry_low <= live_price <= entry_high
-    direction_sign = 1 if direction == "LONG" else -1
-    tp1_price = plan.get("tp1", entry)
-    tp1_move_pct = direction_sign * (tp1_price - entry) / entry * 100
-    tp2_move_pct = direction_sign * (plan["target"] - entry) / entry * 100
-    stop_move_pct = direction_sign * (plan["stop"] - entry) / entry * 100
-    rvol = float(tech.get("vr") or 0.0)
-    rvol_change_pct = (rvol - 1.0) * 100
-    min_rvol = (1.2 if tech.get("setup") == "PB" else
-                cfg.get("range_bo_vol", 2.2) if tech.get("exception") else cfg.get("bo_vol", 1.5))
-    lines = ["━━━━━━━━━━━━━━━━", f"🧭 COİN FIRSATI • {icon} {name}/USDT • {direction}",
-             f"Kurulum: {entry_name} ({tech.get('setup', '?')}) • tarayıcı puanı {score_view:.1f}/10 ({quality}; kazanma olasılığı değildir)",
-             f"Son kapanan {timeframe} mum: {tr_time(candle_close_ts, '%d.%m %H:%M')} TSİ • kapanış {fmt_price(entry)}",
-             (f"OKX fiyatı {tr_time(market_ts, '%H:%M')} TSİ: {fmt_price(live_price)} ({live_move_pct:+.2f}% kapanıştan)"
-              if live_price else "Tarama anı fiyatı alınamadı; planın güncelliği doğrulanamadı"),
-             (f"OKX alış-satış farkı: %{spread_pct:.3f}" if spread_pct is not None else "OKX alış-satış farkı: veri yok"),
-             (f"24s toplam hacim: ${volume_24h / 1_000_000:.1f}M (araştırma tabanı ${MIN_RESEARCH_VOL_USDT / 1_000_000:.0f}M; işlem tabanı ${MIN_VOL_USDT / 1_000_000:.0f}M)"
-              if volume_24h is not None else "24s toplam hacim: veri yok"),
-             f"Coin'e göre son 1 saatlik hacim: {rvol:.2f}x kendi 24s ortalaması ({rvol_change_pct:+.0f}%); kurulum eşiği {min_rvol:.2f}x",
-             f"Giriş izleme aralığı: {fmt_price(entry_low)} – {fmt_price(entry_high)} (son kapanış ± {OPPORTUNITY_ENTRY_BAND_ATR:.2f} ATR; dışına taşarsa planı güncelle)",
-             f"Stop seviyesi: {fmt_price(plan['stop'])}",
-             f"TP1: {fmt_price(tp1_price)} ({tp1_move_pct:+.2f}% kaldıraçsız; ~{tp1_move_pct - FEE_ROUNDTRIP_PCT:+.2f}% masraf sonrası*)",
-             f"TP2: {fmt_price(plan['target'])} ({tp2_move_pct:+.2f}% kaldıraçsız; {rr2:.2f}R; ~{tp2_move_pct - FEE_ROUNDTRIP_PCT:+.2f}% masraf sonrası*)",
-             f"Stop hareketi: {stop_move_pct:.2f}% kaldıraçsız",
-             f"Kurulum seviyesi: {setup_name} {fmt_price(setup_level)}",
-             f"Koşullu ekleme alanı: {fmt_price(add_low)} – {fmt_price(add_high)}; yalnızca TP1 sonrası, retest teyidiyle. Zararda pozisyona ekleme varsayılmaz.",
-             f"Destekler: {_format_levels(tech.get('levels'), 'support')}",
-             f"Dirençler: {_format_levels(tech.get('levels'), 'resistance')}",
-             (f"Borsa teyidi: {exchange_confirmation[0]}/{exchange_confirmation[1]} ikincil borsanın 24s yönü uyumlu"
-              if exchange_confirmation[1] else "Borsa teyidi: yalnızca OKX verisi"),
-             (f"Funding: {funding:+.4f}%" if funding is not None else "Funding: veri yok"),
-             (f"OI değişimi: {oi_change:+.2f}% (yaklaşık son 3s)" if oi_change is not None else "OI değişimi: güncel karşılaştırma yok"),
-             (f"5dk teyidi: aynı yönde {confirmation_5m['setup']} • puan {confirmation_5m['strength']:.1f}/10 • "
-              f"mum kapanışı {fmt_price(confirmation_5m['price'])}" if confirmation_5m else "5dk teyidi yok"),
-             correlation_info,
-             "İndikatörler:"]
-    if stale:
-        lines.insert(6, "⚠️ GÜNCELLİK: OKX fiyatı giriş aralığının dışında; seviyeleri yeniden değerlendirmeden bu planı güncel giriş planı sayma.")
-    lines.extend("• " + x for x in _indicator_lines(direction, tech, btc, timeframe, cfg))
-    risk_tags = {"güvenlik", "regülasyon"}
-    dangerous = any(set(n.get("tags", [])) & risk_tags and n.get("sent", 0) < 0 for n in headlines)
-    risk_notes = []
-    if event:
-        when = tr_time(event["ts"], "%d.%m %H:%M")
-        relation = "yakın zamanda gerçekleşti" if event["ts"] < int(time.time() * 1000) else "yaklaşıyor"
-        risk_notes.append(f"⚠️ yüksek etkili ABD takvim olayı {relation}: {event.get('title', 'ABD verisi')} • {when} TSİ")
-    if dangerous:
-        risk_notes.append("⚠️ coin haberlerinde olumsuz güvenlik/regülasyon başlığı var")
-    elif headlines:
-        risk_notes.append("coinle eşleşen haber var; başlıkları kontrol et")
-    if len(news_ok) < len(NEWS_FEEDS):
-        risk_notes.append(f"haber kontrolü kısmi ({len(news_ok)}/{len(NEWS_FEEDS)} kaynak); risk dışlanamadı")
-    if not calendar_ok:
-        risk_notes.append("makro takvim alınamadı; olay riski kontrolü eksik")
-    if not risk_notes:
-        risk_notes.append("eşleşen başlık bulunmadı; bu, haber riskinin olmadığı anlamına gelmez")
-    news_status = "; ".join(risk_notes)
-    lines += [f"Haber riski: {news_status} • kaynak erişimi {len(news_ok)}/{len(NEWS_FEEDS)}"]
-    if headlines:
-        for item in headlines[:3]:
-            tags = ", ".join(item.get("tags", [])) or "etiketlenmedi"
-            link = item.get("link", "")
-            lines.append(f"• {item['title']} — {item['src']}, {ago(item['ts'], int(time.time() * 1000))}; {tags}"
-                         + (f"\n  {link}" if link.startswith("https://") else ""))
-    wait_reasons = []
-    if score_view < MIN_SCORE:
-        wait_reasons.append(f"puan {score_view:.1f}/10, eşik {MIN_SCORE:.1f}")
-    if volume_24h is None or volume_24h < MIN_VOL_USDT:
-        wait_reasons.append("24s mutlak hacim işlem tabanının altında")
-    if spread_pct is None or spread_pct > MAX_SPREAD_PCT:
-        wait_reasons.append("alış-satış farkı/verisi uygun değil")
-    if rvol < min_rvol:
-        wait_reasons.append("coin'e göre hacim teyidi zayıf")
-    if stale:
-        wait_reasons.append("fiyat giriş aralığının dışında")
-    if not confirmation_5m:
-        wait_reasons.append("5dk teyidi yok")
-    if not calendar_ok or len(news_ok) < len(NEWS_FEEDS):
-        wait_reasons.append("haber/takvim kontrolü eksik")
-    hard_risk = bool(event or dangerous)
-    if event:
-        wait_reasons.append("yüksek etkili takvim olayı var")
-    if dangerous:
-        wait_reasons.append("olumsuz güvenlik/regülasyon haberi var")
-    if hard_risk:
-        decision = "🔴 ŞİMDİLİK UYGUN DEĞİL"
-    elif wait_reasons:
-        decision = "🟡 BEKLE / İZLE"
+def record_card(state, c, plan, card, now_ms):
+    """Gönderilen kartı takibe al: giriş = kovalama sınırı (kötümser), çıkış kuralı engine ile aynı."""
+    ep, tech = card["plan"], c["tech"]
+    entry, stop = ep["chase"], plan["stop"]
+    state["cards"].append({
+        "name": c["name"], "inst": c["inst"], "dir": tech["dir"], "ts": now_ms, "bar_ts": tech["ts"],
+        "entry": entry, "stop": stop, "tp1": plan["tp1"], "target": plan["target"],
+        "tp1_r": round(max(ep["rr1"], 0.05), 3), "stop_pct": abs(entry - stop) / entry * 100,
+        "fee_pct": FEE_ROUNDTRIP_PCT, "status": "open", "mode": "card", "score": round(c["total"], 2),
+        "verdict": card["verdict"], **card["meta"]})
+
+
+def card_stats(cards):
+    closed = [x for x in cards if x.get("status") == "closed" and x.get("r_net") is not None]
+    if not closed:
+        return None
+    n = len(closed)
+    r = [x["r_net"] for x in closed]
+    return {"n": n, "tp1": sum(1 for x in closed if x.get("tp1_hit")), "tp2": sum(1 for x in closed if x.get("reason") == "hedef"),
+            "stop": sum(1 for x in closed if x.get("reason") == "stop"), "net": sum(r), "avg": sum(r) / n}
+
+
+def daily_summary_text(state, now_ms, now_tr):
+    day = 24 * 3600_000
+    sent = [x for x in state["cards"] if now_ms - x["ts"] < day]
+    drops = [d for d in state["card_drops"] if now_ms - d["ts"] < day]
+    runs = [r for r in state["runlog"] if now_ms - r["ts"] < day]
+    lines = [f"🗓 Günlük özet — {now_tr.strftime('%d.%m')}",
+             f"Son 24 saat: {len(runs)} tarama • {len(sent)} fırsat kartı gönderildi"
+             + (" (" + ", ".join(f"{x['name']} {x['dir']}" for x in sent[-6:]) + ")" if sent else "")
+             + f" • {len(drops)} aday elendi"]
+    if drops:
+        from collections import Counter
+        top = Counter(d["reason"].split(";")[0] for d in drops).most_common(3)
+        lines.append("En sık elenme nedeni: " + " | ".join(f"{r} ({n})" for r, n in top))
+    st = card_stats(state["cards"])
+    open_n = sum(1 for x in state["cards"] if x.get("status") == "open")
+    if st:
+        lines.append(f"Kart takibi ({st['n']} sonuçlanan, {open_n} açık): TP1 alan {st['tp1']}, TP2 {st['tp2']}, stop {st['stop']} • "
+                     f"net {st['net']:+.1f}R (kart başı {st['avg']:+.2f}R, masraf dahil)")
+        for label, f in (("SMC destekli", lambda x: x.get("smc") == "destekliyor"),
+                         ("SMC desteksiz/kısmen", lambda x: x.get("smc") != "destekliyor")):
+            sub = card_stats([x for x in state["cards"] if f(x)])
+            if sub:
+                lines.append(f"  {label}: {sub['n']} kart, kart başı {sub['avg']:+.2f}R")
+        if st["n"] < 30:
+            lines.append("Not: 30'dan az sonuç var; bu rakamlar henüz anlamlı değil.")
     else:
-        decision = "🟢 KOŞULLU DEĞERLENDİRİLEBİLİR"
-    lines += [f"", f"Kısa değerlendirme: {decision}" + (" — " + "; ".join(wait_reasons) if wait_reasons else " — ana filtreler geçti; garanti değildir."),
-              "*Masraf sonrası yüzde, kodun %0,12 gidiş-dönüş varsayımıyla yaklaşık hesaplanır; gerçek borsa ücreti/kayma değişebilir."]
-    lines += ["", "Bu bir emir veya işlem talimatı değildir. Bot işlem açmaz; kararı ve işlemin yönetimini sen yaparsın."]
+        lines.append(f"Kart takibi: henüz sonuçlanan yok ({open_n} açık).")
     return "\n".join(lines)
+
+
+def write_cards_csv(state, folder):
+    with open(os.path.join(folder, "firsat_kartlari.csv"), "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["tarih_TSI", "coin", "yon", "puan", "karar", "gosterge", "smc", "smc_pos", "smc_neg", "haber",
+                    "giris(kovalama)", "stop", "tp1", "tp2", "durum", "neden", "R_net"])
+        for x in state["cards"]:
+            w.writerow([tr_time(x["ts"], "%Y-%m-%d %H:%M"), x["name"], x["dir"], x.get("score"), x.get("verdict"),
+                        x.get("ind"), x.get("smc"), x.get("smc_pos"), x.get("smc_neg"), x.get("news"),
+                        fmt_price(x["entry"]), fmt_price(x["stop"]), fmt_price(x["tp1"]), fmt_price(x["target"]),
+                        x["status"], x.get("reason", ""), x.get("r_net", "")])
 
 
 # ---------------------------- YARDIMCI / IZLEME LISTESI -----------------------
@@ -945,6 +845,7 @@ def run():
 
     # 1) acik sinyalleri guncelle
     update_open(state, now_ms)
+    update_open({"signals": state["cards"]}, now_ms)   # gönderilen fırsat kartlarının sonuçları
 
     # 2) evren
     def total_vol(n):
@@ -1211,38 +1112,51 @@ def run():
     log.append({"ts": now_ms, "u": len(universe), "c": len(cands), "l": len(new_live), "s": new_shadow})
     state["runlog"] = [r for r in log if now_ms - r["ts"] < 24 * 3600_000]
 
-    # Bildirim akışı coin bazlı fırsat kartlarından oluşur; toplu saatlik bülten yok.
+    # Bildirim: yalnızca gerçek fırsat kartı. Fırsat yoksa mesaj YOK (günde bir kısa özet hariç).
     seen_opp = state.setdefault("opportunity_seen", {})
     if not isinstance(seen_opp, dict):
         seen_opp = state["opportunity_seen"] = {}
-    sent_opportunities = 0
-    for c, plan in opportunity_plans:
-        tech = c["tech"]
-        key = f"hourly|{c['name']}|{tech['dir']}|{tech['setup']}"
-        if now_ms - seen_opp.get(key, 0) < 50 * 60_000:
+    k = {"BALANCE": BALANCE, "RISK_PCT": RISK_PCT, "MIN_SCORE": MIN_SCORE, "MIN_VOL": MIN_VOL_USDT,
+         "MAX_SPREAD": MAX_SPREAD_PCT, "CFG": CFG_H}
+    sent_names = []
+    for c, plan in sorted(opportunity_plans, key=lambda x: -x[0]["total"]):
+        tech, name = c["tech"], c["name"]
+        key = f"{name}|{tech['dir']}"
+        if now_ms - seen_opp.get(key, 0) < CARD_COOLDOWN_H * 3600_000:
             continue
-        send_telegram(opportunity_message(c["name"], tech["dir"], plan, tech,
-                                          okx_t[c["name"]]["last"], market_ts,
-                                          okx_t[c["name"]]["spread"], c["rel_news"], news_ok,
-                                          _relevant_macro_event(events, now_ms), events is not None,
-                                          btc, c["total"], "1s", CFG_H,
-                                          (c["confirm"], c["src"] - 1), c["funding"], c["oi_chg"],
-                                          c["volume_24h"],
-                                          c["confirm_5m_data"],
-                                          c.get("correlation_note", "Korelasyon teyidi henüz hesaplanmadı")))
+        def drop(reason):
+            state["card_drops"].append({"ts": now_ms, "name": name, "dir": tech["dir"], "reason": reason})
+        if c["total"] < CARD_MIN_SCORE:
+            drop(f"puan {c['total']:.1f} < {CARD_MIN_SCORE:.1f}")
+            continue
+        c1 = c1_map[c["inst"]]
+        view = smc.analyze(c1, tech["dir"], c4=resample(c1, 4 * 3600_000), atr=tech["atr"])
+        nv = firsat_card.assess_news(name, tech["dir"], c["rel_news"], news, news_ok, len(NEWS_FEEDS),
+                                     events, events is not None, now_ms, EVENT_BLOCK_BEFORE_MIN, EVENT_BLOCK_AFTER_MIN)
+        card = firsat_card.build_card(
+            k, name, tech["dir"], plan, tech, view, nv, now_ms, okx_t[name]["last"], market_ts,
+            okx_t[name]["spread"], c["volume_24h"], btc, c["total"], c["funding"], c["oi_chg"],
+            (c["confirm"], c["src"] - 1), c["confirm_5m_data"],
+            c.get("correlation_note", "Korelasyon teyidi henüz hesaplanmadı"), c["rel_news"])
+        if card["verdict"] == "red":
+            drop(card["reasons"][0])
+            continue
+        if len(sent_names) >= CARD_MAX_PER_RUN:
+            continue                      # sonraki taramada yeniden değerlendirilir
+        send_telegram(card["text"])
         seen_opp[key] = now_ms
-        sent_opportunities += 1
-    if sent_opportunities == 0:
-        repeat_note = (f"5dk teyidini geçen plan: {len(opportunity_plans)}; varsa yakın zamanda bildirilmiş olabilir."
-                       if opportunity_plans else "5dk teyidi ve diğer filtreleri geçen yeni plan bulunmadı.")
-        send_telegram(f"🔎 Tarama tamamlandı — bu turda bildirilecek yeni fırsat yok.\n"
-                      f"OKX sembol: {len(raw_names)} • hacim tabanı geçen: {len(volume_names)}"
-                      f" • kripto: {len(crypto_names)} • spread filtresi geçen: {len(names)}"
-                      f" • ayrıntılı tarama: {len(universe)} • kurulum adayı: {len(cands)}\n{repeat_note}")
+        record_card(state, c, plan, card, now_ms)
+        sent_names.append(name)
+    state["card_drops"] = [d for d in state["card_drops"] if now_ms - d["ts"] < 48 * 3600_000]
+    today = now_tr.strftime("%Y-%m-%d")
+    if now_tr.hour >= HEARTBEAT_HOUR_TR and state.get("summary_date") != today:
+        send_telegram(daily_summary_text(state, now_ms, now_tr))
+        state["summary_date"] = today
     state["opportunity_seen"] = {k: ts for k, ts in seen_opp.items() if now_ms - ts < 48 * 3600_000}
 
+    write_cards_csv(state, os.path.dirname(STATE_PATH) or ".")
     save_state(state)
-    print(f"Bitti. evren={len(universe)} fırsat={len(opportunity_plans)} aday={len(cands)} canli={len(new_live)} golge={new_shadow} "
+    print(f"Bitti. evren={len(universe)} fırsat={len(opportunity_plans)} kart={len(sent_names)} aday={len(cands)} canli={len(new_live)} golge={new_shadow} "
           f"derin={n_deep} takip={len(state['watch'])} cikan={len(exits)} haber={len(news)} btc={'yukari' if btc and btc['up'] else 'asagi' if btc else '?'}")
 
 
